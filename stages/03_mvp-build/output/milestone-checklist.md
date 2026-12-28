@@ -292,7 +292,70 @@ HEAD:app/.env.example
 
 The smoke test used local Supabase and Storage fixtures. It did not apply the migration or test live Storage.
 
-## M4 — Maps Link Parser, PWA Polish & Deploy Readiness (`pending`)
-- [ ] Google Maps `@lat,lng` URL coordinate parser
-- [ ] Mobile PWA manifest & icons
-- [ ] Environment & deployment readiness check
+## M4 — Maps Link Parser, Mobile PWA, Delete Place, Hardening & Deploy Readiness (`done`)
+
+- [x] Parse Google Maps links locally. Prefer exact pins, preserve manual pins until confirmed, and explain short links without following redirects.
+- [x] Add standalone manifest, three PNG icons, Apple and OpenGraph metadata, and landing copy.
+- [x] Confirm deletion inline, validate membership, scope deletion by workspace, broadcast and clear local references.
+- [x] Read uploads once, reject malformed JSON, distinguish cleared filters from default meetup pins, and verify the diary migration ends with one schema reload notification.
+- [x] Upgrade Next.js and its ESLint config from 15.2.4 to 15.5.31 after npm flagged the previous version for CVE-2025-66478.
+
+### Verification output
+
+`node --test tests/maps-parser.test.mjs` in `app/` (Node 26 emitted a module-type detection warning):
+
+```text
+✔ place pin takes precedence over viewport and query
+✔ viewport and encoded query coordinates
+✔ invalid coordinates, schemes and unrelated hosts are ignored
+✔ short links are identified without resolving them
+ℹ tests 4
+ℹ pass 4
+ℹ fail 0
+```
+
+`npm run lint` and `npx tsc --noEmit` in `app/`, then `npm run build` in an isolated copy with the same dependencies and no environment files. All exited 0. Build excerpts:
+
+```text
+npm notice run gowhere@0.1.0 lint
+npm notice run eslint
+npm notice run gowhere@0.1.0 npx
+npm notice run 'tsc' --noEmit
+npm notice run gowhere@0.1.0 build
+npm notice run next build
+   ▲ Next.js 15.5.31
+ ✓ Compiled successfully in 10.5s
+ ✓ Generating static pages (6/6)
+┌ ○ /                                                2.42 kB         109 kB
+├ ○ /manifest.webmanifest                              152 B         103 kB
+└ ƒ /w/[share_code]                                  94.3 kB         201 kB
+```
+
+Service key name scan of app files excluding environment files and generated artifacts, plus `git grep -l SUPABASE_SERVICE_ROLE_KEY HEAD -- app/.env.example`:
+
+```text
+app/src/lib/supabase/admin.ts
+HEAD:app/.env.example
+```
+
+`rg -il '#ff385c|#e00b41|#ffd1da' app/src` produced no output (0 matches). The production browser chunks also contained no service key name or legacy coral values.
+
+375px Chromium, production server with local Supabase and map tile fixtures:
+
+```text
+Home metadata OK; manifest 200; PNG 192/512/180 all 200.
+Workspace/member malformed and non-object JSON: 400; invalid/nonmember DELETE: 400/403.
+375px: Board and collapsed picker 0 Leaflet containers; meetup cleared; short hint, auto-pin and manual update passed.
+Saved exact pin 14.567,121.05 rendered on Map after reload.
+Cancel and confirmed deletion passed; gone after reload, repeat DELETE 404; targets >=44px; 0 console/page errors.
+375px Chromium: clean feed, 44px Veto, review, all dish verdicts, compressed upload against fixture Storage, bad MIME rejection, rating-only preservation and receipt passed.
+375px Chromium: favorite and map preview open details; Board 0 Leaflet containers, Map loaded, 0 page errors.
+```
+
+`python3 -I _tools/links.py --skip awesome-design-md`:
+
+```text
+18 files, 34 links and inputs checked, 0 broken
+```
+
+Stage 04 handoff: browser review with Ame, physical-device installation, Vercel preview, live database cascades, Storage and Realtime delivery remain unverified.

@@ -33,6 +33,7 @@ Unified saved card for both **Eat** and **Trip** modes.
 - `lat` (double precision)
 - `lng` (double precision)
 - `maps_url` (text)
+- `image_url` (text, nullable) — shared place photo, uploaded or linked via HTTP(S)
 - `source_url` (text) — optional TikTok/IG/blog link
 - `budget_tier` (smallint, check `1..4`) — `1=₱`, `2=₱₱`, `3=₱₱₱`, `4=₱₱₱₱`
 - `est_cost_php` (integer, nullable) — optional per-person estimate
@@ -47,6 +48,9 @@ Tracks who has already been to a place. Powers **"New to me"** and **"New to eve
 - `member_id` (uuid, FK -> `members.id` on delete cascade)
 - `visited_at` (date, default current_date)
 - `rating` (smallint, nullable, check `1..5`)
+- `review_note` (text, nullable) — member’s review, up to 500 characters
+- `dishes` (jsonb, not null, default `[]`) — up to 15 `{ name, verdict }` entries; names are 1–60 trimmed characters, verdict is `loved`, `liked`, or `skip`
+- `photo_url` (text, nullable) — HTTP(S) photo for this visit
 - Primary key: `(place_id, member_id)`
 
 ### `outings`

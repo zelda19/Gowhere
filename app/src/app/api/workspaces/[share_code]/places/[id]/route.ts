@@ -28,6 +28,40 @@ function parseTags(value: unknown): string[] {
   return out.slice(0, 20);
 }
 
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ share_code: string; id: string }> }
+) {
+  const { share_code: shareCode, id: placeId } = await context.params;
+  const body = await request.json().catch(() => null);
+  const memberId = body?.member_id;
+  if (!isValidShareCode(shareCode) || !isUuid(placeId) ||
+      typeof memberId !== "string" || !isUuid(memberId)) {
+    return NextResponse.json({ error: "Invalid workspace, place or member." }, { status: 400 });
+  }
+  try {
+    const workspace = await getWorkspaceByShareCode(shareCode);
+    if (!workspace) return NextResponse.json({ error: "Workspace not found." }, { status: 404 });
+    if (!(await assertMemberInWorkspace(workspace.id, memberId))) {
+      return NextResponse.json({ error: "Member does not belong to this workspace." }, { status: 403 });
+    }
+    const { data, error } = await getSupabaseAdmin()
+      .from("places")
+      .delete()
+      .eq("id", placeId)
+      .eq("workspace_id", workspace.id)
+      .select("id")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return NextResponse.json({ error: "Place not found." }, { status: 404 });
+    await broadcastWorkspaceUpdated(shareCode, "place-deleted");
+    return NextResponse.json({ deletedId: placeId });
+  } catch (err) {
+    console.error("Place deletion failed:", err);
+    return NextResponse.json({ error: "Could not delete place." }, { status: 500 });
+  }
+}
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ share_code: string; id: string }> }

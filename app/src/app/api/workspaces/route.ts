@@ -5,10 +5,10 @@ import { pickAvatarColor } from "@/lib/constants";
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as {
-      name?: unknown;
-      displayName?: unknown;
-    };
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Expected a JSON object." }, { status: 400 });
+    }
 
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const displayName =

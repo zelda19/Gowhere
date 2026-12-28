@@ -52,7 +52,7 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
   const [actionError, setActionError] = useState("");
   const [budget, setBudget] = useState(0);
   const [radius, setRadius] = useState(0);
-  const [anchor, setAnchor] = useState<Pin | null>(null);
+  const [anchorOverride, setAnchorOverride] = useState<Pin | null | undefined>(undefined);
   const [visitFilter, setVisitFilter] = useState<VisitFilter>("all");
   const [whoMode, setWhoMode] = useState<"solo" | "group">("solo");
   const [tagStates, setTagStates] = useState<Partial<Record<string, TagState>>>({});
@@ -169,7 +169,7 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
           address: activeOuting.anchor_label ?? undefined,
         }
       : null, [activeOuting]);
-  const effectiveAnchor = anchor ?? meetup;
+  const effectiveAnchor = anchorOverride === undefined ? meetup : anchorOverride;
 
   const memberById = new Map(members.map((m) => [m.id, m]));
   const boardPlaces = useMemo(() => places.filter((place) => place.board_mode === boardMode), [places, boardMode]);
@@ -224,7 +224,7 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
   function clearFilters() {
     setBudget(0);
     setRadius(0);
-    setAnchor(null);
+    setAnchorOverride(undefined);
     setVisitFilter("all");
     setWhoMode("solo");
     setTagStates({});
@@ -475,7 +475,7 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
               radius={radius}
               setRadius={setRadius}
               anchor={effectiveAnchor}
-              setAnchor={setAnchor}
+              setAnchor={setAnchorOverride}
               canPick={visiblePlaces.length > 0}
               onPick={() => {
                 setTieOutingId(null);
@@ -650,6 +650,17 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
           setEditingPlace(null);
         }}
         onSaved={handlePlaceSaved}
+        onDeleted={(id) => {
+          setPlaces((rows) => rows.filter((place) => place.id !== id));
+          setVisits((rows) => rows.filter((visit) => visit.place_id !== id));
+          setVotes((rows) => rows.filter((vote) => vote.place_id !== id));
+          setOutings((rows) => rows.map((outing) => outing.winner_place_id === id
+            ? { ...outing, winner_place_id: null } : outing));
+          setSelectedId(null);
+          setDetailId(null);
+          setEditingPlace(null);
+          setPlaceModalOpen(false);
+        }}
         onNeedMember={() => {
           setPlaceModalOpen(false);
           setMemberPickerOpen(true);

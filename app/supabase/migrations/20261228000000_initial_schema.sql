@@ -4,7 +4,7 @@
 -- Security model (NO personal login / NO Supabase Auth session):
 --   - RLS is enabled on every table with ZERO anon SELECT/INSERT/UPDATE/DELETE policies.
 --   - All reads and writes are server-mediated through Next.js Route Handlers using
---     SUPABASE_SERVICE_ROLE_KEY, which validate `share_code` and `member_id`
+--     the server-only service role key. Handlers validate `share_code` and `member_id`
 --     membership before querying or mutating Postgres.
 --   - Live updates use Supabase Realtime Broadcast (channel `workspace:<share_code>`),
 --     emitted by Next.js Route Handlers after each write, so Postgres stays locked down.
@@ -150,7 +150,7 @@ alter table public.rsvps        enable row level security;
 alter table public.votes        enable row level security;
 
 -- No anon INSERT/UPDATE/DELETE policies are created intentionally.
--- Next.js Route Handlers use SUPABASE_SERVICE_ROLE_KEY (bypasses RLS) after
+-- Next.js Route Handlers use the service role key (bypasses RLS) after
 -- validating share_code and workspace/member ownership on every request.
 
 -- ---------------------------------------------------------------------------

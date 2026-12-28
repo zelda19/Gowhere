@@ -93,10 +93,10 @@ export default function HomeClient() {
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:gap-16">
           <section>
             <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
-              Where are we going?
+              Can&apos;t decide where to go?
             </h1>
             <p className="mt-3 max-w-md text-base leading-relaxed text-muted">
-              Map places to try, keep a diary of favorites, and vote on your next outing. Share a link to invite friends. No login needed.
+              Save spots you want to try, map where you&apos;ve eaten, spin solo, or vote live with friends. Zero login needed.
             </p>
 
             <form
@@ -119,7 +119,7 @@ export default function HomeClient() {
                     id="board-name"
                     type="text"
                     maxLength={80}
-                    placeholder="e.g. Barkada or Ame's Solo List"
+                    placeholder={'e.g. Barkada "Kahit Saan" List or Ame\'s Food Diary'}
                     value={boardName}
                     onChange={(e) => setBoardName(e.target.value)}
                     className="h-14 w-full rounded-[8px] border border-hairline bg-white px-3 text-[16px] text-ink placeholder:text-muted focus:border-2 focus:border-ink focus:outline-none"

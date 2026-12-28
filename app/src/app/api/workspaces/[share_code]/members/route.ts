@@ -18,6 +18,10 @@ export async function POST(
       );
     }
 
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Expected a JSON object." }, { status: 400 });
+    }
     const workspace = await getWorkspaceByShareCode(shareCode);
     if (!workspace) {
       return NextResponse.json(
@@ -26,7 +30,6 @@ export async function POST(
       );
     }
 
-    const body = (await request.json()) as { displayName?: unknown };
     const displayName =
       typeof body.displayName === "string" ? body.displayName.trim() : "";
 

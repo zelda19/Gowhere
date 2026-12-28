@@ -22,10 +22,10 @@ export async function POST(request: Request, context: { params: Promise<{ share_
   }
   if (file.size > limit) return NextResponse.json({ error: "Photo must be at most 2 MB." }, { status: 413 });
   const ext = extensions.get(file.type);
-  const header = Buffer.from(await file.slice(0, 12).arrayBuffer());
-  const matches = ext === "jpg" ? header.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
-    : ext === "png" ? header.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-    : ext === "webp" && header.toString("ascii", 0, 4) === "RIFF" && header.toString("ascii", 8, 12) === "WEBP";
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const matches = ext === "jpg" ? buffer.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
+    : ext === "png" ? buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    : ext === "webp" && buffer.toString("latin1", 0, 4) === "RIFF" && buffer.toString("latin1", 8, 12) === "WEBP";
   if (!ext || !matches) return NextResponse.json({ error: "Choose a JPEG, PNG, or WebP photo." }, { status: 415 });
 
   try {
@@ -46,7 +46,7 @@ export async function POST(request: Request, context: { params: Promise<{ share_
     if (found.data && !found.data.public) throw new Error("Photo bucket is not public.");
     const path = `${workspace.id}/${randomUUID()}.${ext}`;
     const photos = storage.from(bucket);
-    const { error } = await photos.upload(path, file, { contentType: file.type });
+    const { error } = await photos.upload(path, buffer, { contentType: file.type });
     if (error) throw error;
     return NextResponse.json({ url: photos.getPublicUrl(path).data.publicUrl }, { status: 201 });
   } catch (error) {

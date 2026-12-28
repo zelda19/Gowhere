@@ -7,6 +7,7 @@ import type { BoardMode, BudgetTier, Pin, Place, PlaceVisit, VisitDish } from "@
 
 import { Sheet } from "./BottomSheet";
 import { hapticTick } from "@/lib/motion";
+import { isShortMapsUrl, parseGoogleMapsCoords } from "@/lib/maps-parser";
 import StarPicker from "./StarPicker";
 import PhotoUploadField from "./PhotoUploadField";
 import { ReviewFields } from "./VisitReview";
@@ -20,6 +21,7 @@ interface PlaceFormModalProps {
   defaultVisited?: boolean;
   editingPlace: Place | null;
   onClose: () => void;
+  onDeleted: (id: string) => void;
   onSaved: (place: Place, isEdit: boolean, visit?: PlaceVisit | null, warning?: string) => void;
   onNeedMember: () => void;
 }
@@ -32,6 +34,7 @@ export default function PlaceFormModal({
   defaultVisited = false,
   editingPlace,
   onClose,
+  onDeleted,
   onSaved,
   onNeedMember,
 }: PlaceFormModalProps) {
@@ -53,10 +56,12 @@ export default function PlaceFormModal({
   const [dishes, setDishes] = useState<VisitDish[]>([]);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setConfirmDelete(false);
     setError(null);
     setMarkVisited(defaultVisited);
     setRating(null);
@@ -98,6 +103,32 @@ export default function PlaceFormModal({
 
   if (!open) return null;
 
+  const detected = parseGoogleMapsCoords(mapsUrl);
+
+  async function deletePlace() {
+    if (!editingPlace || !confirmDelete || submitting || uploading) return;
+    if (!activeMemberId) return onNeedMember();
+    setSubmitting(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/workspaces/${shareCode}/places/${editingPlace.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ member_id: activeMemberId }),
+      });
+      const result = await response.json();
+      if (!response.ok || result.deletedId !== editingPlace.id) {
+        setError(result.error ?? "Could not delete place.");
+        return;
+      }
+      onDeleted(editingPlace.id);
+    } catch {
+      setError("Could not delete place. Check your connection.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   function toggleTag(tag: string) {
     setTags((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
@@ -115,7 +146,7 @@ export default function PlaceFormModal({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (uploading) return;
+    if (uploading || submitting || confirmDelete) return;
     setError(null);
 
     if (!activeMemberId) {
@@ -387,9 +418,22 @@ export default function PlaceFormModal({
                 type="url"
                 placeholder="https://maps.google.com/..."
                 value={mapsUrl}
-                onChange={(e) => setMapsUrl(e.target.value)}
+                onChange={(e) => {
+                  const url = e.target.value;
+                  setMapsUrl(url);
+                  if (!pin) setPin(parseGoogleMapsCoords(url));
+                }}
                 className="h-12 w-full rounded-[8px] border border-hairline bg-white px-3 text-[16px] text-ink placeholder:text-muted focus:border-2 focus:border-ink focus:outline-none"
               />
+              <p role="status" className="mt-1 text-sm text-muted">
+                {detected ? "Pin detected from Maps link" : isShortMapsUrl(mapsUrl)
+                  ? "Short Maps links don't include coordinates—tap Pick on map or search above to pin." : null}
+              </p>
+              {detected && (pin?.lat !== detected.lat || pin?.lng !== detected.lng) && (
+                <button type="button" className="gw-secondary mt-2" onClick={() => setPin(detected)}>
+                  Update pin from Maps link
+                </button>
+              )}
             </div>
 
             <div>
@@ -434,15 +478,29 @@ export default function PlaceFormModal({
 
             <button
               type="submit"
-              disabled={submitting || uploading}
+              disabled={submitting || uploading || confirmDelete}
               className="gw-state flex h-12 w-full items-center justify-center rounded-[8px] bg-primary px-6 text-[16px] font-medium text-white active:bg-primary-active disabled:cursor-not-allowed disabled:bg-primary-disabled"
             >
-              {submitting
+              {submitting && !confirmDelete
                 ? "Saving..."
                 : editingPlace
                   ? "Save Changes"
                   : "Save Place"}
             </button>
+            {editingPlace && <div className="border-t border-hairline pt-3 text-center text-sm">
+              {confirmDelete ? <>
+                <p className="mb-2 wrap-anywhere">Delete {editingPlace.name} and everyone’s visits and votes for it? This can’t be undone.</p>
+                <div className="flex justify-center gap-3">
+                  <button type="button" className="gw-secondary" disabled={submitting}
+                    onClick={() => setConfirmDelete(false)}>Cancel</button>
+                  <button type="button" className="gw-state min-h-11 rounded-btn bg-error px-4 font-semibold text-white"
+                    disabled={submitting || uploading} onClick={deletePlace}>
+                    {submitting ? "Deleting…" : "Confirm delete"}
+                  </button>
+                </div>
+              </> : <button type="button" className="gw-state min-h-11 px-4 font-semibold text-error"
+                disabled={submitting || uploading} onClick={() => setConfirmDelete(true)}>Delete place</button>}
+            </div>}
           </div>
         </form>
       </>}
