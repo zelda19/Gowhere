@@ -1,0 +1,188 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-mist: #edf2fc;
+  --color-highlight: #6495ed;
+  --color-primary: #3b6fd8;
+  --color-primary-active: #2b58b8;
+  --color-primary-disabled: #b9cefa;
+  --color-error: #c83e37;
+  --color-ink: #1c2029;
+  --color-muted: #5e6678;
+  --color-hairline: #e5e0d8;
+  --color-canvas: #faf8f4;
+  --color-sand: #f2eee8;
+  --color-sage: #1e8e5a;
+  --color-star: #d97706;
+
+  --radius-btn: 8px;
+  --radius-card: 14px;
+  --radius-sheet: 20px;
+  --radius-pill: 9999px;
+
+  --font-editorial: var(--font-display), Georgia, serif;
+}
+
+:root {
+  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  --gw-nav-height: calc(3.75rem + max(0.5rem, env(safe-area-inset-bottom)));
+}
+
+html,
+body {
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.gw-receipt { border-bottom: 1px dashed var(--color-hairline); }
+.gw-stamp { container-type: size; }
+.gw-stamp > div {
+  width: min(62cqmin, 112px);
+  aspect-ratio: 1;
+  outline: 1px solid currentColor;
+  outline-offset: 3px;
+}
+.gw-stamp svg { width: 36%; height: 36%; }
+.gw-stamp span { font-size: min(12cqmin, 16px); }
+@container (height < 84px) {
+  .gw-stamp span { display: none; }
+  .gw-stamp svg { width: 55%; height: 55%; }
+}
+
+@layer base {
+  h1, h2 { font-family: var(--font-display), Georgia, serif; }
+  button:enabled { cursor: pointer; }
+}
+
+.shadow-gw {
+  box-shadow:
+    rgb(28 32 41 / 0.02) 0 0 0 1px,
+    rgb(28 32 41 / 0.04) 0 2px 6px 0,
+    rgb(28 32 41 / 0.1) 0 4px 8px 0;
+}
+
+@layer components {
+  .gw-secondary {
+    @apply inline-flex min-h-11 items-center justify-center rounded-[8px] border border-hairline bg-white px-3 text-sm font-semibold text-ink hover:bg-mist disabled:opacity-50;
+  }
+  .gw-primary {
+    @apply inline-flex min-h-12 items-center justify-center rounded-[8px] bg-primary px-4 font-medium text-white active:bg-primary-active disabled:bg-primary-disabled;
+  }
+}
+
+.gw-map-pin {
+  background: var(--color-highlight);
+  border: 3px solid white;
+  border-radius: 50%;
+}
+
+.gw-spot-pin, .gw-meetup {
+  display: grid;
+  place-items: center;
+  font: 700 13px var(--font-sans), system-ui, sans-serif;
+}
+.gw-meetup {
+  border: 3px solid var(--color-ink);
+  border-radius: 9999px;
+  background: white;
+  color: var(--color-ink);
+}
+.gw-spot-pin span {
+  display: grid;
+  place-items: center;
+  border: 2px solid white;
+  border-radius: 9999px;
+  color: white;
+  transition: transform var(--gw-spring-default-effects);
+}
+.gw-visited-pin { width: 44px; height: 32px; background: var(--color-sage); }
+.gw-want-pin { width: 24px; height: 24px; background: var(--color-highlight); }
+.gw-spot-pin[aria-pressed="true"] span {
+  outline: 2px solid var(--color-highlight);
+  transform: scale(1.15);
+}
+
+.gw-view { animation: gw-appear var(--gw-spring-fast-effects); }
+@keyframes gw-appear { from { opacity: 0; } }
+
+.leaflet-container .leaflet-bar a {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+}
+
+:root {
+  --gw-spring-fast-spatial: 213ms cubic-bezier(0.29, 0.23, 0.21, 1.44);
+  --gw-spring-default-spatial: 324ms cubic-bezier(0.24, 0.15, 0.20, 1.19);
+  --gw-spring-fast-effects: 114ms cubic-bezier(0.23, 0.18, 0.15, 1);
+  --gw-spring-default-effects: 175ms cubic-bezier(0.23, 0.18, 0.15, 1);
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+  :root {
+    --gw-spring-fast-spatial: 359ms linear(0, 0.0199 2.05%, 0.0864 4.5%, 0.2209 7.75%, 0.6546 16.6%, 0.8192 20.65%, 0.9331 24.3%, 1.0202 28.35%, 1.074 32.8%, 1.0946 38.05%, 1.0751 46.1%, 1.0073 62.55%, 0.991 77.4%, 1);
+    --gw-spring-default-spatial: 435ms linear(0, 0.0193 2.45%, 0.0792 5.3%, 0.2183 9.75%, 0.5534 19.4%, 0.7131 25.05%, 0.8252 30.3%, 0.9142 36.35%, 0.9735 43.2%, 1.008 52.45%, 1.0128 69.7%, 1);
+    --gw-effects-curve: linear(0, 0.0158 2.05%, 0.0761 4.9%, 0.2412 10.15%, 0.489 17.8%, 0.6369 23.45%, 0.7556 29.5%, 0.8481 36.35%, 0.9179 44.8%, 0.9651 56.05%, 0.9924 75.3%, 1);
+    --gw-spring-fast-effects: 150ms var(--gw-effects-curve);
+    --gw-spring-default-effects: 231ms var(--gw-effects-curve);
+  }
+}
+
+button, a, .gw-state, .gw-primary, .gw-secondary { touch-action: manipulation; }
+
+:where(.gw-state, .gw-primary, .gw-secondary) {
+  position: relative;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(.gw-state, .gw-primary, .gw-secondary)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity var(--gw-spring-fast-effects);
+}
+
+[data-ripple]::after {
+  opacity: 0.10;
+  transition-duration: 0s;
+}
+
+:where(.gw-state, .gw-primary, .gw-secondary) { transition: transform 80ms ease-out; }
+:where(.gw-state, .gw-primary, .gw-secondary)[data-pressed] { transform: scale(.97); }
+.gw-orb, .gw-chip > span { transition: transform var(--gw-spring-fast-spatial); }
+.gw-chip > span { display: inline-block; }
+.gw-chip[data-pressed] { transform: none; }
+.gw-orb[data-pressed], .gw-chip[data-pressed] > span { transform: scale(.97); transition: transform 80ms ease-out; }
+.gw-pop { animation: gw-pop var(--gw-spring-fast-spatial); }
+@keyframes gw-pop { from { transform: scale(.72); } }
+
+.gw-sheet::backdrop { animation: gw-scrim-in var(--gw-spring-default-effects); }
+.gw-sheet[data-closing]::backdrop { animation: gw-scrim-out var(--gw-spring-fast-effects) both; }
+.gw-sheet[data-closing] { pointer-events: none; }
+@keyframes gw-scrim-in { from { opacity: 0; } }
+@keyframes gw-scrim-out { to { opacity: 0; } }
+.gw-handle { touch-action: none; }
+
+.gw-card-enter { animation: gw-card-enter var(--gw-spring-default-effects) both; animation-delay: var(--gw-card-delay); }
+@keyframes gw-card-enter { from { opacity: 0; transform: translateY(16px); } }
+.gw-winner { animation: gw-winner var(--gw-spring-default-spatial); }
+@keyframes gw-winner { from { transform: translateY(12px) scale(.98); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, .gw-sheet::backdrop {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+  :where(.gw-state, .gw-primary, .gw-secondary)[data-pressed],
+  .gw-orb[data-pressed], .gw-chip[data-pressed] > span { transform: none; }
+}

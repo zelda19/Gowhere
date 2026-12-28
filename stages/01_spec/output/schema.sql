@@ -81,6 +81,9 @@ create table if not exists public.place_visits (
   member_id   uuid not null references public.members(id) on delete cascade,
   visited_at  date not null default current_date,
   rating      smallint check (rating is null or (rating between 1 and 5)),
+  review_note text,
+  dishes      jsonb not null default '[]'::jsonb,
+  photo_url   text,
   primary key (place_id, member_id)
 );
 
@@ -159,3 +162,7 @@ alter table public.votes        enable row level security;
 -- No `supabase_realtime` table publication is used. After each mutation,
 -- Next.js Route Handlers broadcast events on channel `workspace:<share_code>`
 -- so clients receive live updates while Postgres RLS stays 100% locked down.
+
+grant usage on schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
