@@ -87,25 +87,63 @@ export async function POST(
 
     const anchorLabel =
       typeof body.anchor_label === "string" && body.anchor_label.trim()
-        ? body.anchor_label.trim()
+        ? body.anchor_label.trim().slice(0, 160)
         : null;
-    const anchorLat =
-      typeof body.anchor_lat === "number" &&
-      body.anchor_lat >= -90 &&
-      body.anchor_lat <= 90
-        ? body.anchor_lat
-        : null;
-    const anchorLng =
-      typeof body.anchor_lng === "number" &&
-      body.anchor_lng >= -180 &&
-      body.anchor_lng <= 180
-        ? body.anchor_lng
-        : null;
-    const plannedDate =
-      typeof body.planned_date === "string" &&
-      /^\d{4}-\d{2}-\d{2}$/.test(body.planned_date)
-        ? body.planned_date
-        : null;
+
+    const hasLat = body.anchor_lat !== undefined && body.anchor_lat !== null;
+    const hasLng = body.anchor_lng !== undefined && body.anchor_lng !== null;
+    if (hasLat !== hasLng) {
+      return NextResponse.json(
+        { error: "Provide both anchor_lat and anchor_lng, or neither." },
+        { status: 400 }
+      );
+    }
+
+    let anchorLat: number | null = null;
+    let anchorLng: number | null = null;
+    if (hasLat && hasLng) {
+      if (
+        typeof body.anchor_lat !== "number" ||
+        !Number.isFinite(body.anchor_lat) ||
+        body.anchor_lat < -90 ||
+        body.anchor_lat > 90 ||
+        typeof body.anchor_lng !== "number" ||
+        !Number.isFinite(body.anchor_lng) ||
+        body.anchor_lng < -180 ||
+        body.anchor_lng > 180
+      ) {
+        return NextResponse.json(
+          { error: "anchor_lat and anchor_lng must be valid coordinates." },
+          { status: 400 }
+        );
+      }
+      anchorLat = body.anchor_lat;
+      anchorLng = body.anchor_lng;
+    }
+
+    let plannedDate: string | null = null;
+    if (body.planned_date !== undefined && body.planned_date !== null && body.planned_date !== "") {
+      if (
+        typeof body.planned_date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(body.planned_date)
+      ) {
+        return NextResponse.json(
+          { error: "planned_date must be a valid YYYY-MM-DD date." },
+          { status: 400 }
+        );
+      }
+      const parsed = new Date(`${body.planned_date}T00:00:00Z`);
+      if (
+        Number.isNaN(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== body.planned_date
+      ) {
+        return NextResponse.json(
+          { error: "planned_date must be a real calendar date." },
+          { status: 400 }
+        );
+      }
+      plannedDate = body.planned_date;
+    }
 
     const supabase = getSupabaseAdmin();
     const { data: outing, error } = await supabase

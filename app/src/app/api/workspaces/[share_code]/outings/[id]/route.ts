@@ -78,17 +78,36 @@ export async function PATCH(
         typeof body.winner_place_id === "string" &&
         isUuid(body.winner_place_id)
       ) {
-        const { data: place, error: placeError } = await supabase
-          .from("places")
-          .select("id")
-          .eq("id", body.winner_place_id)
-          .eq("workspace_id", workspace.id)
-          .maybeSingle();
+        const [{ data: existingOuting, error: existingErr }, { data: place, error: placeError }] =
+          await Promise.all([
+            supabase
+              .from("outings")
+              .select("id, board_mode")
+              .eq("id", outingId)
+              .eq("workspace_id", workspace.id)
+              .maybeSingle(),
+            supabase
+              .from("places")
+              .select("id, board_mode")
+              .eq("id", body.winner_place_id)
+              .eq("workspace_id", workspace.id)
+              .maybeSingle(),
+          ]);
+        if (existingErr) throw existingErr;
         if (placeError) throw placeError;
+        if (!existingOuting) {
+          return NextResponse.json({ error: "Outing not found." }, { status: 404 });
+        }
         if (!place) {
           return NextResponse.json(
             { error: "Winner place not found in this workspace." },
             { status: 404 }
+          );
+        }
+        if (place.board_mode !== existingOuting.board_mode) {
+          return NextResponse.json(
+            { error: "Winner place mode does not match this outing." },
+            { status: 400 }
           );
         }
         updates.winner_place_id = body.winner_place_id;

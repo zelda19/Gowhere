@@ -32,8 +32,8 @@ export function parseGoogleMapsCoords(rawUrl: string): { lat: number; lng: numbe
     return null;
   }
   const data = url.searchParams.get("data") ?? "";
-  const exact = `${path}/${data}`.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/]|$)/);
-  if (exact) return coords(exact);
+  const exactMatches = [...`${path}/${data}`.matchAll(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/]|$)/g)];
+  if (exactMatches.length > 0) return coords(exactMatches[exactMatches.length - 1]);
   for (const key of ["destination", "query", "q", "ll"]) {
     const pair = url.searchParams.get(key)?.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
     if (pair) return coords(pair);

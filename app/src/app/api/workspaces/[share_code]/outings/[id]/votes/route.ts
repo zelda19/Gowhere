@@ -68,13 +68,13 @@ export async function POST(
       await Promise.all([
         supabase
           .from("outings")
-          .select("id, status, max_votes_per_member")
+          .select("id, status, board_mode, max_votes_per_member")
           .eq("id", outingId)
           .eq("workspace_id", workspace.id)
           .maybeSingle(),
         supabase
           .from("places")
-          .select("id")
+          .select("id, board_mode")
           .eq("id", placeId)
           .eq("workspace_id", workspace.id)
           .maybeSingle(),
@@ -87,6 +87,12 @@ export async function POST(
     }
     if (!place) {
       return NextResponse.json({ error: "Place not found." }, { status: 404 });
+    }
+    if (place.board_mode !== outing.board_mode) {
+      return NextResponse.json(
+        { error: "Place mode does not match this outing." },
+        { status: 400 }
+      );
     }
     if (outing.status !== "open") {
       return NextResponse.json(

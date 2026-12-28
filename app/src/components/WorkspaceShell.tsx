@@ -390,7 +390,11 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
   }
 
   function handleMemberCreated(member: Member) {
-    setMembers((prev) => [...prev, member]);
+    setMembers((prev) =>
+      prev.some((m) => m.id === member.id)
+        ? prev.map((m) => (m.id === member.id ? member : m))
+        : [...prev, member]
+    );
     handleSelectMember(member);
   }
 
@@ -418,13 +422,22 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
     visit?: PlaceVisit | null,
     warning?: string
   ) {
-    if (visit) setVisits((current) => [...current, visit]);
+    if (visit) {
+      setVisits((current) => {
+        const remaining = current.filter(
+          (row) => row.place_id !== visit.place_id || row.member_id !== visit.member_id
+        );
+        return [...remaining, visit];
+      });
+    }
     if (warning) {
       setActionError(warning);
       clearFilters();
     }
     setPlaces((prev) =>
-      isEdit ? prev.map((p) => (p.id === saved.id ? saved : p)) : [saved, ...prev]
+      isEdit || prev.some((p) => p.id === saved.id)
+        ? prev.map((p) => (p.id === saved.id ? saved : p))
+        : [saved, ...prev]
     );
     if (saved.board_mode !== boardMode) setTagStates({});
     setBoardMode(saved.board_mode);
