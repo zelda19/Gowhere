@@ -2,7 +2,8 @@
 
 import { useRef, useState } from "react";
 import { Shuffle, SlidersHorizontal } from "lucide-react";
-import type { Pin } from "@/lib/types";
+import { BUDGET_LABELS } from "@/lib/constants";
+import type { BudgetTier, Pin } from "@/lib/types";
 import BottomSheet from "./BottomSheet";
 import MapPicker from "./MapPicker";
 
@@ -19,7 +20,9 @@ export default function FilterSearchPill({ budget, setBudget, radius, setRadius,
   const [section, setSection] = useState<"Who" | "Budget" | "Distance" | "All" | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const effectiveBudget = budget || (whoMode === "group" ? groupBudgetCap : 0);
-  const budgetLabel = effectiveBudget ? `≤ ${"₱".repeat(effectiveBudget)}` : "Any ₱";
+  const budgetLabel = effectiveBudget
+    ? `≤ ${BUDGET_LABELS[effectiveBudget as BudgetTier]}`
+    : "Any budget";
   const distanceLabel = radius ? `< ${radius} km` : "Any km";
   const whoLabel = whoMode === "group" && goingCount > 0 ? `Going (${goingCount})` : "Just Me";
 
@@ -62,7 +65,7 @@ export default function FilterSearchPill({ budget, setBudget, radius, setRadius,
           {(section === "Budget" || section === "All") && <label className="block font-semibold">
             Max budget
             <select className="mt-1 min-h-11 w-full rounded-[8px] border border-hairline px-3 text-[16px] font-normal" value={budget} onChange={(event) => setBudget(Number(event.target.value))}>
-              {[0, 1, 2, 3, 4].map((tier) => <option key={tier} value={tier}>{tier ? `Up to ${"₱".repeat(tier)}` : "Any"}</option>)}
+              {[0, 1, 2, 3, 4].map((tier) => <option key={tier} value={tier}>{tier ? `Up to ${BUDGET_LABELS[tier as BudgetTier]}` : "Any"}</option>)}
             </select>
           </label>}
           {(section === "Distance" || section === "All") && <section className="space-y-2">

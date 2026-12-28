@@ -32,7 +32,7 @@ export default function SpotDetailSheet({ place, distance, shareCode, memberId, 
       <div className="aspect-[4/3] overflow-hidden rounded-card"><PlacePhoto place={place} /></div>
       <div className="space-y-2">
         <p className="text-sm text-muted">
-          {[BUDGET_LABELS[place.budget_tier], place.est_cost_php !== null ? `~₱${place.est_cost_php}/person` : null,
+          {[BUDGET_LABELS[place.budget_tier], place.est_cost_php !== null ? `~${place.est_cost_php} PHP/person` : null,
             distance !== undefined ? `${distance.toFixed(1)} km away` : null, ...place.tags].filter(Boolean).join(" · ")}
         </p>
         {place.address && <p className="text-sm break-words">{place.address}</p>}

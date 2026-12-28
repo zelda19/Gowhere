@@ -152,3 +152,48 @@ export function attachRipple(node: HTMLElement) {
     }
   };
 }
+
+export function observeScrollReveal(container: HTMLElement): () => void {
+  const items = Array.from(container.children).filter(
+    (el): el is HTMLElement => el instanceof HTMLElement
+  );
+  if (items.length === 0) return () => {};
+
+  if (reducedMotion() || typeof IntersectionObserver === "undefined") {
+    for (const item of items) item.dataset.revealed = "true";
+    return () => {};
+  }
+
+  const reveal = (el: HTMLElement, staggerIndex: number) => {
+    const delay = Math.min(staggerIndex * 32, 160);
+    el.style.setProperty("--gw-reveal-delay", `${delay}ms`);
+    el.dataset.revealed = "true";
+  };
+
+  const vh = window.innerHeight || 0;
+  let initialIndex = 0;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      let batchIndex = 0;
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const target = entry.target as HTMLElement;
+        reveal(target, batchIndex++);
+        observer.unobserve(target);
+      }
+    },
+    { rootMargin: "0px 0px -24px 0px", threshold: 0.05 }
+  );
+
+  for (const item of items) {
+    if (item.dataset.revealed === "true") continue;
+    item.classList.add("gw-reveal");
+    if (item.getBoundingClientRect().top < vh) {
+      reveal(item, initialIndex++);
+    } else {
+      observer.observe(item);
+    }
+  }
+
+  return () => observer.disconnect();
+}

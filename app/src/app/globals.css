@@ -174,10 +174,25 @@ button, a, .gw-state, .gw-primary, .gw-secondary { touch-action: manipulation; }
 
 .gw-card-enter { animation: gw-card-enter var(--gw-spring-default-effects) both; animation-delay: var(--gw-card-delay); }
 @keyframes gw-card-enter { from { opacity: 0; transform: translateY(16px); } }
+.gw-reveal {
+  opacity: 0;
+  transform: translateY(18px) scale(0.985);
+  transition:
+    opacity var(--gw-spring-default-effects) var(--gw-reveal-delay, 0ms),
+    transform var(--gw-spring-default-spatial) var(--gw-reveal-delay, 0ms);
+}
+.gw-reveal[data-revealed="true"] {
+  opacity: 1;
+  transform: none;
+}
 .gw-winner { animation: gw-winner var(--gw-spring-default-spatial); }
 @keyframes gw-winner { from { transform: translateY(12px) scale(.98); } }
 
 @media (prefers-reduced-motion: reduce) {
+  .gw-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
   *, *::before, *::after, .gw-sheet::backdrop {
     animation-duration: 0s !important;
     animation-delay: 0s !important;

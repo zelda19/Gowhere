@@ -42,7 +42,7 @@ export default function PlaceCard({ place, onOpen, visited, rating, distance, ba
         <h3 className="min-w-0 flex-1 truncate font-editorial text-[21px] font-semibold leading-tight">
           <button type="button" onClick={() => onOpen(place)} className="min-h-11 max-w-full truncate text-left after:absolute after:inset-0">{place.name}</button>
         </h3>
-        <span className="rounded-full bg-sand px-2 py-1 text-xs font-semibold">{BUDGET_LABELS[place.budget_tier]}</span>
+        <span className="shrink-0 whitespace-nowrap rounded-full bg-sand px-2 py-1 text-xs font-semibold">{BUDGET_LABELS[place.budget_tier]}</span>
       </div>
       <p className="truncate text-sm text-muted">{[distance === null ? null : `${distance.toFixed(1)} km away`, ...place.tags].filter(Boolean).join(" · ")}</p>
       <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold text-muted">

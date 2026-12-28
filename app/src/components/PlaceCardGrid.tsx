@@ -1,7 +1,8 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Compass, Plus, Utensils } from "lucide-react";
+import { observeScrollReveal } from "@/lib/motion";
 import type { BoardMode, Place, VoteType } from "@/lib/types";
 import PlaceCard, { type VoteSummary } from "./PlaceCard";
 
@@ -26,19 +27,11 @@ export default function PlaceCardGrid({
   getBadgeText, getVoteSummary, onVote,
 }: PlaceCardGridProps) {
   const grid = useRef<HTMLDivElement>(null);
-  const lastMode = useRef<BoardMode | null>(null);
-  const hasPlaces = places.length > 0;
-  useLayoutEffect(() => {
-    const node = grid.current;
-    if (!node || !hasPlaces || lastMode.current === boardMode) return;
-    lastMode.current = boardMode;
-    Array.from(node.children).slice(0, 8).forEach((child, index) => {
-      if (!(child instanceof HTMLElement)) return;
-      child.style.setProperty("--gw-card-delay", `${index * 36}ms`);
-      child.classList.add("gw-card-enter");
-      child.addEventListener("animationend", () => child.classList.remove("gw-card-enter"), { once: true });
-    });
-  }, [boardMode, hasPlaces]);
+  const placeKey = places.map((p) => p.id).join(",");
+  useEffect(() => {
+    if (!grid.current) return;
+    return observeScrollReveal(grid.current);
+  }, [boardMode, placeKey]);
 
   if (places.length === 0) {
     return (

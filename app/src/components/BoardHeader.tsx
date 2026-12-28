@@ -23,7 +23,9 @@ export default function BoardHeader({
   onOpenMemberPicker,
 }: BoardHeaderProps) {
   const [copied, setCopied] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
 
+  const sentinel = useRef<HTMLDivElement>(null);
   const eat = useRef<HTMLButtonElement>(null);
   const trip = useRef<HTMLButtonElement>(null);
   const underline = useRef<HTMLSpanElement>(null);
@@ -31,6 +33,16 @@ export default function BoardHeader({
   const target = useRef(boardMode === "eat" ? 0 : 1);
 
   useEffect(() => attachRipple(document.documentElement), []);
+  useEffect(() => {
+    const node = sentinel.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setScrolled(!entry.isIntersecting),
+      { threshold: 0 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const first = eat.current;
     const second = trip.current;
@@ -84,7 +96,14 @@ export default function BoardHeader({
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-hairline bg-canvas">
+    <>
+    <div ref={sentinel} aria-hidden="true" className="h-px w-full" />
+    <header
+      data-scrolled={scrolled ? "true" : undefined}
+      className={`sticky top-0 z-30 border-b border-hairline transition-[background-color,box-shadow] duration-200 ${
+        scrolled ? "bg-canvas/90 backdrop-blur-md shadow-gw" : "bg-canvas"
+      }`}
+    >
       <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-2 px-4 sm:h-20 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-3">
           <Link
@@ -173,5 +192,6 @@ export default function BoardHeader({
         </div>
       </div>
     </header>
+    </>
   );
 }

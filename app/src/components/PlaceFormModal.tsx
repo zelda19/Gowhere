@@ -313,13 +313,13 @@ export default function PlaceFormModal({
                 <span className="mb-1.5 block text-[14px] font-medium text-ink">
                   Budget tier *
                 </span>
-                <div className="flex gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   {([1, 2, 3, 4] as BudgetTier[]).map((tier) => (
                     <button
                       key={tier}
                       type="button"
                       onClick={() => setBudgetTier(tier)}
-                      className={`gw-state h-11 flex-1 rounded-[9999px] border text-[13px] font-medium ${
+                      className={`gw-state min-h-11 rounded-full border px-3 text-[13px] font-medium whitespace-nowrap ${
                         budgetTier === tier
                           ? "border-highlight bg-mist text-primary-active"
                           : "border-hairline bg-white text-ink"

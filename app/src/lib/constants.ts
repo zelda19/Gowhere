@@ -1,10 +1,10 @@
 import type { BudgetTier, RecentBoard, StoredMemberSession } from "./types";
 
 export const BUDGET_LABELS: Record<BudgetTier, string> = {
-  1: "₱",
-  2: "₱₱",
-  3: "₱₱₱",
-  4: "₱₱₱₱",
+  1: "Budget",
+  2: "Mid",
+  3: "Pricey",
+  4: "Splurge",
 };
 
 export const AVATAR_COLORS = [

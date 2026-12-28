@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookOpen, Bookmark, CheckCircle2, Plus, Star } from "lucide-react";
 import { BUDGET_LABELS } from "@/lib/constants";
+import { observeScrollReveal } from "@/lib/motion";
 import type { BoardMode, Member, Place, PlaceVisit } from "@/lib/types";
 import { PlacePhoto } from "./PlaceCard";
 import { VisitReview } from "./VisitReview";
@@ -21,11 +22,18 @@ const stamp = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", ye
 
 export default function DiaryView({ mode, places, visits, memberId, members, onLog, onOpen }: DiaryProps) {
   const [everyone, setEveryone] = useState(false);
+  const timelineRef = useRef<HTMLDivElement>(null);
   const byId = new Map(places.map((place) => [place.id, place]));
   const entries = visits.flatMap((visit) => {
     const place = byId.get(visit.place_id);
     return place && (everyone || visit.member_id === memberId) ? [{ place, visit }] : [];
   }).sort((a, b) => b.visit.visited_at.localeCompare(a.visit.visited_at));
+
+  const timelineKey = entries.map((e) => `${e.place.id}:${e.visit.member_id}`).join(",");
+  useEffect(() => {
+    if (!timelineRef.current) return;
+    return observeScrollReveal(timelineRef.current);
+  }, [mode, everyone, timelineKey]);
 
   const visited = new Set(entries.map(({ place }) => place.id)).size;
   const rated = entries.filter(({ visit }) => visit.rating !== null);
@@ -67,9 +75,9 @@ export default function DiaryView({ mode, places, visits, memberId, members, onL
       </dl>
       {favorites.size > 0 && <section aria-label="Top Favorites">
         <h2 className="mb-3 text-[22px] font-semibold">Top Favorites</h2>
-        <div className="flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-4">
+        <div className="flex snap-x snap-mandatory scroll-px-1 gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-4">
           {Array.from(favorites.values(), ({ place, visit }) => (
-            <button type="button" onClick={() => onOpen(place)} key={place.id} className="gw-state text-left w-36 shrink-0 rounded-card border border-hairline bg-white p-1.5 sm:w-auto sm:min-w-0">
+            <button type="button" onClick={() => onOpen(place)} key={place.id} className="gw-state w-36 shrink-0 snap-start rounded-card border border-hairline bg-white p-1.5 text-left sm:w-auto sm:min-w-0">
               <div className="relative aspect-[4/3] overflow-hidden rounded-btn">
                 <PlacePhoto place={place} />
                 <span className="absolute right-1.5 bottom-1.5 rounded-full bg-white px-2 py-1 text-xs font-bold">
@@ -90,7 +98,7 @@ export default function DiaryView({ mode, places, visits, memberId, members, onL
       ) : (
         <section aria-label="Visit timeline">
           <h2 className="mb-3 text-[22px] font-semibold">Visit timeline</h2>
-          <div className="space-y-4">
+          <div ref={timelineRef} className="space-y-4">
             {entries.map(({ place, visit }) => (
               <article key={`${place.id}:${visit.member_id}`} className="relative isolate rounded-card border border-hairline bg-white p-4">
                 <div className="gw-receipt mb-3 flex flex-wrap justify-between gap-2 pb-3 text-xs font-semibold text-muted">
