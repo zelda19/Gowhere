@@ -1,5 +1,9 @@
 # GoWhere
 
+
+gowhere-six.vercel.app
+
+
 A mobile-first, **zero-login** Shared Eat & Trip Board for indecisive solo outings and live group hangouts. Share a link (`/w/[share_code]`), pick your name, filter spots by what matters right now, and either spin **Pick for Me** or vote together live.
 
 ## Features
