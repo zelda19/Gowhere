@@ -12,8 +12,9 @@ export default function LeafletMap({ pin, onChange }: { pin: Pin | null; onChang
   useEffect(() => { change.current = onChange; }, [onChange]);
 
   useEffect(() => {
-    if (!container.current) return;
-    const instance = L.map(container.current, { scrollWheelZoom: false }).setView([14.6, 121], 11);
+    const node = container.current;
+    if (!node) return;
+    const instance = L.map(node, { scrollWheelZoom: false }).setView([14.6, 121], 11);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -22,8 +23,10 @@ export default function LeafletMap({ pin, onChange }: { pin: Pin | null; onChang
       const { lat, lng } = latlng.wrap();
       change.current({ lat, lng });
     });
+    const observer = new ResizeObserver(() => instance.invalidateSize());
+    observer.observe(node);
     map.current = instance;
-    return () => { instance.remove(); map.current = null; marker.current = null; };
+    return () => { observer.disconnect(); instance.remove(); map.current = null; marker.current = null; };
   }, []);
 
   useEffect(() => {

@@ -74,9 +74,10 @@ body {
 }
 
 .gw-map-pin {
-  background: var(--color-highlight);
+  background: var(--color-primary);
   border: 3px solid white;
   border-radius: 50%;
+  box-shadow: 0 2px 8px rgb(28 32 41 / 0.35);
 }
 
 .gw-spot-pin, .gw-meetup {

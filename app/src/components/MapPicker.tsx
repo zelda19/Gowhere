@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Pin } from "@/lib/types";
 
 const LeafletMap = dynamic(() => import("./LeafletMap"), {
@@ -15,29 +15,39 @@ type SearchResult = { lat: string; lon: string; display_name: string; place_id: 
 
 export default function MapPicker({ pin, onChange }: { pin: Pin | null; onChange: (pin: Pin | null) => void }) {
   const mapId = useId();
+  const searchRequest = useRef<AbortController | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  useEffect(() => () => searchRequest.current?.abort(), []);
 
   async function search() {
-    if (busy || !query.trim() || Date.now() < nextSearchAt) return;
+    if (busy || !query.trim()) return;
+    if (Date.now() < nextSearchAt) {
+      setStatus("Wait a moment before searching again.");
+      return;
+    }
     nextSearchAt = Date.now() + 1000;
+    searchRequest.current?.abort();
+    const controller = new AbortController();
+    searchRequest.current = controller;
     setBusy(true);
     setStatus("Searching…");
     setResults([]);
     try {
       const params = new URLSearchParams({ q: query.trim(), format: "jsonv2", limit: "5" });
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
+      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { signal: controller.signal });
       if (!response.ok) throw new Error("Search failed");
       const matches: SearchResult[] = await response.json();
+      if (controller.signal.aborted) return;
       setResults(matches);
       setStatus(matches.length ? "Choose a search result." : "No locations found.");
     } catch {
-      setStatus("Search unavailable. You can still drop a pin on the map.");
+      if (!controller.signal.aborted) setStatus("Search unavailable. You can still drop a pin on the map.");
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) setBusy(false);
     }
   }
 

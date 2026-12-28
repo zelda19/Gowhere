@@ -20,6 +20,7 @@ interface PlaceFormModalProps {
   defaultMode: BoardMode;
   defaultVisited?: boolean;
   editingPlace: Place | null;
+  initialPin?: Pin | null;
   onClose: () => void;
   onDeleted: (id: string) => void;
   onSaved: (place: Place, isEdit: boolean, visit?: PlaceVisit | null, warning?: string) => void;
@@ -33,6 +34,7 @@ export default function PlaceFormModal({
   defaultMode,
   defaultVisited = false,
   editingPlace,
+  initialPin = null,
   onClose,
   onDeleted,
   onSaved,
@@ -68,10 +70,16 @@ export default function PlaceFormModal({
     setReview("");
     setDishes([]);
     setUploading(false);
-    setAddress(editingPlace?.address ?? "");
-    setPin(editingPlace && editingPlace.lat !== null && editingPlace.lng !== null
-      ? { lat: editingPlace.lat, lng: editingPlace.lng, address: editingPlace.address ?? undefined }
-      : null);
+    const seedPin =
+      initialPin ??
+      (editingPlace && editingPlace.lat !== null && editingPlace.lng !== null
+        ? { lat: editingPlace.lat, lng: editingPlace.lng, address: editingPlace.address ?? undefined }
+        : null);
+    setAddress(
+      editingPlace?.address ??
+        (seedPin?.address && seedPin.address !== "My location" ? seedPin.address : "")
+    );
+    setPin(seedPin);
     if (editingPlace) {
       setBoardMode(editingPlace.board_mode);
       setName(editingPlace.name);
@@ -99,7 +107,7 @@ export default function PlaceFormModal({
       setSourceUrl("");
       setNotes("");
     }
-  }, [open, editingPlace, defaultMode, defaultVisited]);
+  }, [open, editingPlace, initialPin, defaultMode, defaultVisited]);
 
   if (!open) return null;
 

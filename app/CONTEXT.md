@@ -30,8 +30,8 @@ For Vercel, set the project root to `app/`, use the Next.js preset, configure th
 - `HomeClient.tsx` — landing header, Create Board form, recent boards list
 - `WorkspaceShell.tsx` — shared Eat/Trip mode, active tab and member, places, visits, filters, spinner and live poll state
 - `BottomNav.tsx` — Board, Map, Diary and Add Place; bottom navigation below 1128px and a desktop switcher
-- `WorkspaceMapView.tsx` — personal map filters, unpinned list, selected spot preview with visit, rating, edit and voting actions
-- `SpotsLeafletMap.tsx` — client-only Leaflet layer loaded on the Map tab, with visit markers, meetup anchor and automatic bounds
+- `WorkspaceMapView.tsx` — personal map filters, Near me geolocation, tap-to-pin card (`Add spot here` / `Pin existing`), unpinned list, and selected spot preview with visit, rating, edit and voting actions
+- `SpotsLeafletMap.tsx` — client-only Leaflet layer loaded on the Map tab, with visit markers, meetup anchor, tap/drag draft pin, resize invalidation and automatic bounds
 - `DiaryView.tsx` — My Diary / Everyone statistics, favorite spots, dated visit receipts and quick logging
 - `BoardHeader.tsx` — `Eat | Trip` tabs, member chip, native mobile share with clipboard fallback
 - `MemberPickerSheet.tsx` — bottom sheet / modal with existing member chips + join form

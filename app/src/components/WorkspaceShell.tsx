@@ -62,11 +62,13 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
   const [detailId, setDetailId] = useState<string | null>(null);
   const detailPlace = places.find((place) => place.id === detailId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draftPin, setDraftPin] = useState<Pin | null>(null);
   const [boardMode, setBoardMode] = useState<BoardMode>("eat");
   const [activeMember, setActiveMember] = useState<Member | null>(null);
   const [memberPickerOpen, setMemberPickerOpen] = useState(false);
   const [placeModalOpen, setPlaceModalOpen] = useState(false);
   const [editingPlace, setEditingPlace] = useState<Place | null>(null);
+  const [modalInitialPin, setModalInitialPin] = useState<Pin | null>(null);
   const [outingDrawerMode, setOutingDrawerMode] = useState<"create" | "poll" | null>(null);
   const refetchTimer = useRef<number | null>(null);
 
@@ -398,21 +400,23 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
     handleSelectMember(member);
   }
 
-  function handleOpenAddPlace() {
+  function handleOpenAddPlace(pin: Pin | null = null) {
     if (!activeMember) {
       setMemberPickerOpen(true);
       return;
     }
     setEditingPlace(null);
+    setModalInitialPin(pin);
     setPlaceModalOpen(true);
   }
 
-  function handleOpenEditPlace(place: Place) {
+  function handleOpenEditPlace(place: Place, pin: Pin | null = null) {
     if (!activeMember) {
       setMemberPickerOpen(true);
       return;
     }
     setEditingPlace(place);
+    setModalInitialPin(pin);
     setPlaceModalOpen(true);
   }
 
@@ -443,6 +447,8 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
     setBoardMode(saved.board_mode);
     setPlaceModalOpen(false);
     setEditingPlace(null);
+    setModalInitialPin(null);
+    setDraftPin(null);
   }
 
   return (
@@ -454,6 +460,7 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
           if (mode !== boardMode) {
             setTagStates({});
             setSelectedId(null);
+            setDraftPin(null);
             window.scrollTo(0, 0);
           }
           setBoardMode(mode);
@@ -472,8 +479,9 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
               {activeTab === "board" ? visiblePlaces.length : boardPlaces.length} saved · {boardMode === "eat" ? "Eat" : "Trip"}
             </p>
           </div>
-          <BottomNav activeTab={activeTab} onAdd={handleOpenAddPlace} onChange={(tab) => {
+          <BottomNav activeTab={activeTab} onAdd={() => handleOpenAddPlace()} onChange={(tab) => {
             setSelectedId(null);
+            setDraftPin(null);
             setActiveTab(tab);
             window.scrollTo(0, 0);
           }} />
@@ -527,7 +535,7 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
               <PlaceCardGrid
                 boardMode={boardMode}
                 places={visiblePlaces}
-                onAddPlace={handleOpenAddPlace}
+                onAddPlace={() => handleOpenAddPlace()}
                 onOpen={(place) => setDetailId(place.id)}
                 ratings={activeMember ? ratings : null}
                 distances={distances}
@@ -549,7 +557,10 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
 
           {activeTab === "map" && <div className="gw-view min-w-0">
             <WorkspaceMapView places={boardPlaces} ratings={ratings} distances={distances} meetup={meetup}
-              selectedId={selectedId} onSelect={setSelectedId} onEdit={handleOpenEditPlace}
+              selectedId={selectedId} draftPin={draftPin} onSelect={setSelectedId} onDraftPin={setDraftPin}
+              onAddAtPin={(pin) => handleOpenAddPlace(pin)}
+              onPinExisting={(place, pin) => handleOpenEditPlace(place, pin)}
+              onEdit={handleOpenEditPlace}
               onOpen={(place) => setDetailId(place.id)} pendingVotes={pendingVotes}
               onVote={activeOuting?.status === "open" ? handleVote : undefined}
               currentVotes={new Map(outingVotes.filter((vote) => vote.member_id === activeMember?.id)
@@ -558,12 +569,12 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
 
           {activeTab === "diary" && <div className="gw-view min-w-0">
             <DiaryView mode={boardMode} places={boardPlaces} visits={visits} memberId={activeMember?.id}
-              members={memberById} onLog={handleOpenAddPlace}
+              members={memberById} onLog={() => handleOpenAddPlace()}
               onOpen={(place) => setDetailId(place.id)} />
           </div>}
 
           <OutingBar
-            previewOpen={activeTab === "map" && selectedId !== null}
+            previewOpen={activeTab === "map" && (selectedId !== null || draftPin !== null)}
             outing={activeOuting}
             goingCount={goingIds.length}
             votesLeft={votesLeft}
@@ -658,9 +669,11 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
         defaultMode={boardMode}
         defaultVisited={activeTab === "diary" || visitFilter === "visited"}
         editingPlace={editingPlace}
+        initialPin={modalInitialPin}
         onClose={() => {
           setPlaceModalOpen(false);
           setEditingPlace(null);
+          setModalInitialPin(null);
         }}
         onSaved={handlePlaceSaved}
         onDeleted={(id) => {
@@ -670,12 +683,15 @@ export default function WorkspaceShell({ initialData }: WorkspaceShellProps) {
           setOutings((rows) => rows.map((outing) => outing.winner_place_id === id
             ? { ...outing, winner_place_id: null } : outing));
           setSelectedId(null);
+          setDraftPin(null);
           setDetailId(null);
           setEditingPlace(null);
+          setModalInitialPin(null);
           setPlaceModalOpen(false);
         }}
         onNeedMember={() => {
           setPlaceModalOpen(false);
+          setModalInitialPin(null);
           setMemberPickerOpen(true);
         }}
       />

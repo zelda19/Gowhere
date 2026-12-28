@@ -15,7 +15,7 @@ export default function BottomNav({ activeTab, onChange, onAdd }: {
   onAdd: () => void;
 }) {
   return (
-    <nav aria-label="Workspace" className="fixed inset-x-0 bottom-0 z-40 flex h-[var(--gw-nav-height)] items-center justify-evenly gap-1 border-t border-hairline bg-white px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] min-[1128px]:static min-[1128px]:h-auto min-[1128px]:rounded-full min-[1128px]:border min-[1128px]:p-1">
+    <nav aria-label="Workspace" className="fixed inset-x-0 bottom-0 z-40 flex h-[var(--gw-nav-height)] items-center justify-evenly gap-1 border-t border-hairline bg-white px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] min-[1128px]:static min-[1128px]:z-auto min-[1128px]:h-auto min-[1128px]:rounded-full min-[1128px]:border min-[1128px]:p-1">
       {tabs.map(([value, label, Icon]) => (
         <button key={value} type="button" aria-current={activeTab === value ? "page" : undefined}
           onClick={() => onChange(value)}
