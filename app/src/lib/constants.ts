@@ -67,7 +67,6 @@ export function writeStoredSession(
       JSON.stringify(session)
     );
   } catch {
-    // Ignore storage quota or private-mode failures.
   }
 }
 
@@ -95,6 +94,5 @@ export function upsertRecentBoard(entry: Omit<RecentBoard, "visitedAt">): void {
     ].slice(0, 12);
     window.localStorage.setItem(RECENT_BOARDS_KEY, JSON.stringify(next));
   } catch {
-    // Ignore storage quota or private-mode failures.
   }
 }

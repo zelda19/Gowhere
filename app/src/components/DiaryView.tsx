@@ -39,7 +39,7 @@ export default function DiaryView({ mode, places, visits, memberId, members, onL
   const rated = entries.filter(({ visit }) => visit.rating !== null);
   const average = rated.length
     ? (rated.reduce((sum, { visit }) => sum + (visit.rating ?? 0), 0) / rated.length).toFixed(1)
-    : "—";
+    : "-";
   // A shared favorite gets one keepsake, using its highest and then newest rating.
   const favorites = new Map<string, (typeof entries)[number]>();
   for (const entry of rated.sort((a, b) => (b.visit.rating ?? 0) - (a.visit.rating ?? 0))) {

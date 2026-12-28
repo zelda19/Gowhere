@@ -119,7 +119,7 @@ export default function HomeClient() {
                     id="board-name"
                     type="text"
                     maxLength={80}
-                    placeholder={'e.g. Barkada "Kahit Saan" List or Ame\'s Food Diary'}
+                    placeholder="e.g. Weekend Food Spots or Roadtrip Ideas"
                     value={boardName}
                     onChange={(e) => setBoardName(e.target.value)}
                     className="h-14 w-full rounded-[8px] border border-hairline bg-white px-3 text-[16px] text-ink placeholder:text-muted focus:border-2 focus:border-ink focus:outline-none"

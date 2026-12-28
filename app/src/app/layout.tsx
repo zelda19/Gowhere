@@ -6,7 +6,7 @@ import "./globals.css";
 
 export const viewport: Viewport = { viewportFit: "cover", themeColor: "#faf8f4" };
 
-const title = "GoWhere — For indecisive eats & trips";
+const title = "GoWhere: For indecisive eats & trips";
 const description = "Save spots you want to try, map where you've eaten, spin solo, or vote live with friends. Zero login needed.";
 
 export const metadata: Metadata = {

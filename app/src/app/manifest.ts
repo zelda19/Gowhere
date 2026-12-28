@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "GoWhere — Food & Trip Diary",
+    name: "GoWhere: Food & Trip Diary",
     short_name: "GoWhere",
     start_url: "/",
     display: "standalone",

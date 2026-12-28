@@ -54,7 +54,7 @@ export async function POST(
     if (error) {
       if (error.code === "23505") {
         return NextResponse.json(
-          { error: "That name is already taken—tap your chip above." },
+          { error: "That name is already taken. Tap your chip above." },
           { status: 409 }
         );
       }

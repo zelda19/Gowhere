@@ -435,7 +435,7 @@ export default function PlaceFormModal({
               />
               <p role="status" className="mt-1 text-sm text-muted">
                 {detected ? "Pin detected from Maps link" : isShortMapsUrl(mapsUrl)
-                  ? "Short Maps links don't include coordinates—tap Pick on map or search above to pin." : null}
+                  ? "Short Maps links don't include coordinates. Tap Pick on map or search above to pin." : null}
               </p>
               {detected && (pin?.lat !== detected.lat || pin?.lng !== detected.lng) && (
                 <button type="button" className="gw-secondary mt-2" onClick={() => setPin(detected)}>

@@ -1,4 +1,4 @@
--- Shared Eat & Trip Board — Supabase PostgreSQL Schema
+-- Shared Eat & Trip Board: Supabase PostgreSQL Schema
 -- Idempotent DDL for Stage 01_spec
 --
 -- Security model (NO personal login / NO Supabase Auth session):
@@ -139,7 +139,7 @@ create index if not exists idx_votes_outing_place
   on public.votes (outing_id, place_id);
 
 -- ---------------------------------------------------------------------------
--- Row Level Security (safe defaults — server-mediated writes only)
+-- Row Level Security (safe defaults, server-mediated writes only)
 -- ---------------------------------------------------------------------------
 alter table public.workspaces   enable row level security;
 alter table public.members      enable row level security;
