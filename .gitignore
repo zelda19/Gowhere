@@ -12,3 +12,8 @@ out/
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+# Local agent / ICM context files
+AGENTS.md
+CONTEXT.md
+GEMINI.md
