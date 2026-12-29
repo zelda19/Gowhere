@@ -2,9 +2,9 @@
 
 # GoWhere
 
-**Stop asking "where should we eat?" Share a link, pick a name, filter what matters, and go.**
+**"Where do you wanna eat?" "Idk, you pick." — not anymore.**
 
-A mobile-first, **zero-login** Shared Eat & Trip Board PWA for indecisive solo outings and live group hangouts.
+A mobile app, zero-login Shared Eat & Trip Board PWA. Good for when you're deciding solo, and good for when the whole group chat is being indecisive.
 
 [**Live Demo: gowhere-six.vercel.app**](https://gowhere-six.vercel.app)
 
@@ -18,41 +18,41 @@ A mobile-first, **zero-login** Shared Eat & Trip Board PWA for indecisive solo o
 
 ---
 
-## Why GoWhere?
+## Why I made this
 
-Deciding on food or a weekend hangout usually dies in a group chat. GoWhere replaces endless scrolling and login walls with a single unguessable board link (`/w/[share_code]`):
+Every time my friends and I try to figure out where to eat, it turns into 30 minutes of scrolling through a group chat and nobody actually deciding. So I built GoWhere to kill that. No logins, no OAuth, no "download our app first" — just a board link (`/w/[share_code]`) you send to people.
 
-- **Works solo:** Open your board, filter by budget/distance/new-to-me, and hit **Pick for Me**.
-- **Works with friends:** Everyone taps the link, picks their name, RSVPs, votes live, and locks a winner in seconds.
-- **Zero accounts:** No passwords, no OAuth, no app-store friction. Just a shareable URL and `localStorage` identity.
+- **On your own:** open the board, filter by budget/distance/whatever, and hit **Pick for Me**.
+- **With friends:** everyone taps the link, picks a name, RSVPs, votes, and you lock in a winner in like a minute.
+- **No accounts, ever.** Just the URL and `localStorage` for identity.
 
 ---
 
-## Key Features
+## What it actually does
 
-| Feature | What It Does |
+| Feature | What it does |
 | --- | --- |
-| **Eat & Trip Boards** | Switch between restaurants/cafes (`Eat`) and hangouts/trips (`Trip`) inside one shared workspace. |
-| **5 Smart Filters** | Filter by who's coming (RSVP), budget tier (`Budget`, `Mid`, `Pricey`, `Splurge`), cuisine/vibe tags (include & exclude), distance radius (Haversine km from an anchor pin), and unvisited status (`New to me` / `New to everyone coming`). |
-| **Solo Picker & Tie-Breaker** | Randomize from the currently filtered pool, or break ties among the top-voted spots during a group poll. |
-| **Live Group Outings** | RSVP (`Going` / `Maybe` / `Out`) with budget caps and dietary notes, upvote/veto spots live via **Supabase Realtime Broadcast**, lock the winner, and log the visit. |
-| **Interactive Map & Diary** | Lazy-loaded Leaflet/OpenStreetMap view with Nominatim search and a Google Maps `@lat,lng` / `!3d...!4d...` URL parser. Track `My Diary` and `Everyone` visit receipts with 1-5 star ratings, notes, dish verdicts, and photos. |
-| **Mobile-First PWA** | Standalone manifest, icons, safe-area sheet drawers, GPU-only scroll-reveal motion with `prefers-reduced-motion` support, and frosted header elevation on scroll. |
+| **Eat & Trip Boards** | One board, two modes — restaurants/cafes (`Eat`) or hangouts/trips (`Trip`). |
+| **5 filters** | Who's coming (RSVP), budget (`Budget`/`Mid`/`Pricey`/`Splurge`), cuisine or vibe tags (include and exclude), distance radius (Haversine km from a pin), and "new to me" / "new to everyone coming". |
+| **Solo picker + tie-breaker** | Randomizes from whatever's left after your filters, or breaks ties when a group poll ends in a draw. |
+| **Live group outings** | RSVP (`Going` / `Maybe` / `Out`) with budget caps and dietary notes, upvote/veto spots in real time over Supabase Realtime, lock the winner, log the visit. |
+| **Map + diary** | Leaflet/OpenStreetMap view (lazy-loaded), Nominatim search, and it'll even parse a pasted Google Maps link (`@lat,lng` or `!3d...!4d...`). Keeps a visit diary — 1-5 stars, notes, what you ordered, photos. |
+| **Actually a PWA** | Installable, safe-area drawers, scroll-reveal that's GPU-only and respects `prefers-reduced-motion`, header that frosts up on scroll. |
 
 ---
 
-## How It Works
+## How you'd actually use it
 
-1. **Create a board** on `/` and get an unguessable `/w/[share_code]` link.
-2. **Add spots** with budget tier, optional per-person cost (`PHP`), tags, photos (up to 2 MB), and coordinates via map pin, search, or a pasted Google Maps link.
-3. **Filter or start a poll:** Keep it solo with **Pick for Me**, or open a Group Outing so friends can RSVP, upvote, and veto in real time.
-4. **Lock & log it:** Mark the winner **Visited** with a rating, review note, dish tags, and photo so it shows up in your shared diary.
+1. Make a board on `/`, get a `/w/[share_code]` link nobody could guess.
+2. Add spots — budget tier, rough per-person cost in PHP, tags, a couple photos (2 MB max), and coords (pin it, search it, or just paste a Google Maps link).
+3. Filter it down and hit **Pick for Me**, or spin up a Group Outing so people can RSVP/upvote/veto live.
+4. Lock the winner, mark it **Visited**, rate it, leave a note — it lands in the shared diary.
 
 ---
 
-## Architecture & Security
+## How it's put together
 
-GoWhere keeps PostgreSQL **Row Level Security (RLS) 100% locked down** with zero anonymous read or write policies.
+I kept the Postgres Row Level Security locked all the way down — no anonymous reads, no anonymous writes, period.
 
 ```mermaid
 flowchart LR
@@ -62,42 +62,42 @@ flowchart LR
     RT -->|"Live ping (anon key)"| Browser
 ```
 
-- **Server-mediated writes:** Every mutation goes through Next.js Route Handlers using `SUPABASE_SERVICE_ROLE_KEY` (isolated behind `import "server-only"` in `app/src/lib/supabase/admin.ts`).
-- **Privacy-friendly headers:** Configured with `Referrer-Policy: strict-origin-when-cross-origin` (protects `/w/[share_code]` paths while keeping OpenStreetMap tile requests valid), `X-Content-Type-Options: nosniff`, and `X-Frame-Options: DENY`.
-- **Safe uploads:** JPEG/PNG/WebP uploads (up to 2 MB) are stored in Supabase Storage with validated content types.
+- **Writes go through the server, always.** Every mutation hits a Next.js Route Handler using `SUPABASE_SERVICE_ROLE_KEY`, which is walled off behind `import "server-only"` in `app/src/lib/supabase/admin.ts`.
+- **Headers I bothered to set:** `Referrer-Policy: strict-origin-when-cross-origin` (keeps `/w/[share_code]` paths from leaking while still letting OpenStreetMap tiles load fine), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`.
+- **Uploads:** JPEG/PNG/WebP only, 2 MB cap, content-type checked before it hits Supabase Storage.
 
 ---
 
-## Tech Stack
+## Stack
 
-- **Framework:** Next.js 15.5 (App Router) + React 19 + TypeScript
-- **Styling & Typography:** Tailwind CSS v4, Fraunces Variable & Plus Jakarta Sans Variable
-- **Backend:** Supabase (PostgreSQL, Storage, Realtime Broadcast)
-- **Maps & Location:** Leaflet, OpenStreetMap tiles, Nominatim search, Haversine distance
+- **Framework:** Next.js 15.5 (App Router), React 19, TypeScript
+- **Styling/fonts:** Tailwind v4, Fraunces Variable + Plus Jakarta Sans Variable
+- **Backend:** Supabase (Postgres, Storage, Realtime Broadcast)
+- **Maps:** Leaflet, OpenStreetMap tiles, Nominatim, Haversine for distance
 - **Icons:** Lucide React
-- **Hosting:** Vercel (`app/` root directory)
+- **Hosting:** Vercel, `app/` as the root
 
 ---
 
-## Local Setup
+## Running it locally
 
-### Prerequisites
+### You'll need
 - Node.js 20+
 - A [Supabase](https://supabase.com) project
 
-### 1. Install dependencies
+### 1. Install
 ```bash
 cd app
 npm install
 ```
 
-### 2. Run database migrations
-Execute the SQL files in your Supabase SQL Editor, in timestamp order:
+### 2. Run the migrations
+In the Supabase SQL Editor, run these in order:
 1. `app/supabase/migrations/20261228000000_initial_schema.sql`
 2. `app/supabase/migrations/20261228120000_tabled_diary_fields.sql`
 
-### 3. Configure environment variables
-Copy `app/.env.example` to `app/.env.local` and fill in your Supabase keys:
+### 3. Set up your env vars
+Copy `app/.env.example` to `app/.env.local` and drop in your Supabase keys:
 
 ```env
 NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
@@ -105,20 +105,20 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 ```
 
-> **Security note:** Never expose `SUPABASE_SERVICE_ROLE_KEY` in client code or any `NEXT_PUBLIC_*` variable.
+> **Don't** let `SUPABASE_SERVICE_ROLE_KEY` anywhere near client code or a `NEXT_PUBLIC_*` var. Seriously.
 
-### 4. Start the dev server
+### 4. Start it up
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+[http://localhost:3000](http://localhost:3000)
 
 ---
 
-## Verification
+## Checking my work
 
-Run inside `app/`:
+From `app/`:
 
 ```bash
 npm run lint
@@ -127,7 +127,7 @@ node --test tests/maps-parser.test.mjs
 npm run build
 ```
 
-From the repo root, verify internal workspace links:
+From the repo root, to check internal links aren't broken:
 
 ```bash
 python3 -I _tools/links.py --skip awesome-design-md
@@ -135,21 +135,21 @@ python3 -I _tools/links.py --skip awesome-design-md
 
 ---
 
-## Project Structure
+## Where stuff lives
 
-| Path | Purpose |
+| Path | What's there |
 | --- | --- |
-| `app/` | Next.js App Router source, components, API Route Handlers, tests, and Supabase migrations |
-| `stages/` | 4-stage build pipeline (`01_spec`, `02_ux-wireframes`, `03_mvp-build`, `04_verify`) |
-| `_shared/` | Product vision, architecture, data model, and UI conventions |
-| `_tools/` | Link and index utilities |
+| `app/` | The actual Next.js app — components, API route handlers, tests, Supabase migrations |
+| `stages/` | The 4 stages I built this in (`01_spec`, `02_ux-wireframes`, `03_mvp-build`, `04_verify`) |
+| `_shared/` | Product vision, architecture notes, data model, UI conventions |
+| `_tools/` | Link/index scripts |
 
 ---
 
-## MVP Non-Goals
+## What I'm deliberately NOT building (yet)
 
-To keep GoWhere fast and simple, the following are intentionally out of scope:
-- Email/password or OAuth personal accounts
-- Paid Google Maps billing APIs or turn-by-turn navigation
-- Expense splitting, payments, or table bookings
-- Public social feeds or cross-workspace discovery
+Keeping this simple on purpose:
+- Email/password or OAuth accounts
+- Paid Google Maps APIs or turn-by-turn directions
+- Splitting bills, payments, table reservations
+- Public feeds or discovering other people's boards
