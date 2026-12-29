@@ -45,7 +45,8 @@ class WorkspaceRealtimeSync {
         if (_disposed) return;
         isLive.value = status == RealtimeSubscribeStatus.subscribed;
       });
-    } catch (_) {
+    } catch (error) {
+      if (kDebugMode) debugPrint('WorkspaceRealtimeSync.start failed: $error');
       isLive.value = false;
     }
   }

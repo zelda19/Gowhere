@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -276,7 +277,8 @@ class GoWhereApi {
       throw const ApiException('No internet connection. Check your network.');
     } on FormatException {
       throw const ApiException('Received an unexpected response from server.');
-    } catch (_) {
+    } catch (error) {
+      if (kDebugMode) debugPrint('GoWhereApi.uploadPhoto failed: $error');
       throw const ApiException('Could not upload photo. Please try again.');
     }
   }
@@ -445,7 +447,10 @@ class GoWhereApi {
       throw const ApiException('No internet connection. Check your network.');
     } on FormatException {
       throw const ApiException('Received an unexpected response from server.');
-    } catch (_) {
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('GoWhereApi._send($method $path) failed: $error');
+      }
       throw const ApiException('Could not reach GoWhere. Please try again.');
     }
   }

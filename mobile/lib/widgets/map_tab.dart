@@ -159,8 +159,10 @@ class _MapTabState extends State<MapTab> {
           ),
           children: [
             TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'app.gowhere.mobile',
+              urlTemplate:
+                  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+              subdomains: const ['a', 'b', 'c', 'd'],
+              userAgentPackageName: 'app.gowhere.gowhere_mobile',
             ),
             MarkerLayer(
               markers: [
@@ -193,7 +195,7 @@ class _MapTabState extends State<MapTab> {
                 borderRadius: BorderRadius.circular(4),
               ),
               child: const Text(
-                '© OpenStreetMap',
+                '© OpenStreetMap · © CARTO',
                 style: TextStyle(fontSize: 10, color: GoWhereColors.muted),
               ),
             ),

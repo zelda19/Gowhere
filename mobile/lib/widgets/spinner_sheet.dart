@@ -130,9 +130,13 @@ class _SpinnerSheetBodyState extends State<_SpinnerSheetBody> {
           const SizedBox(height: 12),
           Center(
             child: CrowMascot(
-              size: 108,
+              size: 160,
               pose: _spinning ? CrowPose.sitting : CrowPose.standing,
-              mood: _spinning ? CrowMood.thinking : CrowMood.happy,
+              mood: !_spinning
+                  ? CrowMood.happy
+                  : current.boardMode == BoardMode.trip
+                  ? CrowMood.looking
+                  : CrowMood.thinking,
             ),
           ),
           const SizedBox(height: 6),
@@ -204,15 +208,16 @@ class _SpinnerSheetBodyState extends State<_SpinnerSheetBody> {
             ],
           ),
           const SizedBox(height: 6),
-          if (!_spinning)
-            TextButton.icon(
-              onPressed: () => showShareCardSheet(
-                context: context,
-                sheet: ShareCardSheet.winner(place: current),
-              ),
-              icon: const Icon(Icons.ios_share_rounded, size: 18),
-              label: const Text('Share card'),
-            ),
+          TextButton.icon(
+            onPressed: _spinning
+                ? null
+                : () => showShareCardSheet(
+                    context: context,
+                    sheet: ShareCardSheet.winner(place: current),
+                  ),
+            icon: const Icon(Icons.ios_share_rounded, size: 18),
+            label: const Text('Share card'),
+          ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Done'),

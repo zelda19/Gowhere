@@ -5,7 +5,16 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-enum CrowMood { idle, thinking, happy, sleepy }
+enum CrowMood {
+  idle,
+  thinking,
+  happy,
+  sleepy,
+  looking,
+  waving,
+  perched,
+  peeking,
+}
 
 enum CrowPose { sitting, standing }
 
@@ -45,41 +54,99 @@ class CrowMascot extends StatefulWidget {
   State<CrowMascot> createState() => _CrowMascotState();
 }
 
-class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
-  static const Duration _ambientDuration = Duration(milliseconds: 12000);
-  static const Duration _actionDuration = Duration(milliseconds: 850);
+enum _Act {
+  rest(0),
+  pet(850),
+  jump(800),
+  annoyed(1450),
+  flap(820),
+  walk(2400),
+  peck(1550),
+  preen(2200),
+  stretch(1680),
+  wobble(1050),
+  shake(920),
+  nap(4800),
+  glance(1250),
+  peek(2350),
+  wave(1350);
 
-  late final AnimationController _ambient = AnimationController(
-    vsync: this,
-    duration: _ambientDuration,
-  );
-  late final AnimationController _action = AnimationController(
-    vsync: this,
-    duration: _actionDuration,
-  );
+  const _Act(this.ms);
+  final int ms;
+}
 
+// Follow a moving target on the existing paint clock. Restarting a tween
+// for each pointer event can stall it when input arrives faster than frames.
+class _CrowGaze {
+  Offset value = Offset.zero;
+  Offset target = Offset.zero;
+  Duration? _previous;
+
+  void reset() {
+    _previous = null;
+    value = target = Offset.zero;
+  }
+
+  void advance(Duration now) {
+    final previous = _previous;
+    _previous = now;
+    if (value == target || previous == null) return;
+    final delta = target - value;
+    final dt = (now - previous).inMicroseconds;
+    value = delta.distanceSquared < 0.0001
+        ? target
+        : value + delta * (1 - math.exp(-dt / 48000));
+  }
+}
+
+class _CrowMascotState extends State<CrowMascot>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  late final _ambient = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 12),
+  );
+  late final _action = AnimationController(vsync: this);
   late bool _standing = widget.pose == CrowPose.standing;
-  late final AnimationController _stance = AnimationController(
+  late final _stance = AnimationController(
     vsync: this,
     value: _standing ? 1 : 0,
   );
-  late final Listenable _motion = Listenable.merge([
-    _ambient,
-    _action,
-    _stance,
-  ]);
+  final _gaze = _CrowGaze();
+  late final _motion = Listenable.merge([_ambient, _action, _stance]);
 
+  final _random = math.Random();
+  final _idleQueue = <_Act>[];
+  _Act _act = _Act.rest;
   bool _disableAnimations = false;
-  bool _isPetting = false;
-  bool _staticPetActive = false;
+  bool _inForeground =
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed ||
+      WidgetsBinding.instance.lifecycleState == null;
+  bool _visible = false;
+  bool _holding = false;
+  Offset? _touchStart;
+  Timer? _idleTimer;
   Timer? _staticPetTimer;
+  Timer? _tapWindow;
+  int _taps = 0;
+
+  bool get _awake => _inForeground && _visible && !_disableAnimations;
+  bool get _playful => widget.togglePoseOnTap && widget.interactive;
+  bool get _intermittent =>
+      widget.mood == CrowMood.perched || widget.mood == CrowMood.peeking;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _ambient.addListener(() {
+      if (_playful) {
+        _gaze.advance(_ambient.lastElapsedDuration ?? Duration.zero);
+      }
+    });
     _action.addStatusListener((status) {
-      if (status == AnimationStatus.completed && _isPetting && mounted) {
-        setState(() => _isPetting = false);
+      if (status == AnimationStatus.completed && !_holding && mounted) {
+        setState(() => _act = _Act.rest);
+        _scheduleIdle();
       }
     });
   }
@@ -87,13 +154,23 @@ class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final disable = MediaQuery.disableAnimationsOf(context);
-    if (disable == _disableAnimations && (_ambient.isAnimating || disable)) {
-      return;
+    final wasVisible = _visible;
+    _visible = TickerMode.valuesOf(context).enabled;
+    _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    _syncMotion();
+    if (!wasVisible && _awake) {
+      if (widget.mood == CrowMood.waving) _play(_Act.wave);
+      if (widget.mood == CrowMood.happy) _play(_Act.jump);
     }
-    _disableAnimations = disable;
-    if (disable) _changePose();
-    _syncAmbientTicker();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (foreground == _inForeground) return;
+    setState(() => _inForeground = foreground);
+    _syncMotion();
+    if (_awake && _playful) _play(_Act.stretch);
   }
 
   @override
@@ -105,20 +182,80 @@ class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
       _changePose();
     }
     if (oldWidget.mood != widget.mood) {
-      if (widget.mood == CrowMood.happy && !_disableAnimations && !_isPetting) {
-        _action.forward(from: 0);
-      }
-      _syncAmbientTicker();
+      _idleTimer?.cancel();
+      _action.reset();
+      _act = _Act.rest;
+      _syncMotion();
+      if (widget.mood == CrowMood.happy) _play(_Act.jump);
+      if (widget.mood == CrowMood.waving) _play(_Act.wave);
     }
+    if (oldWidget.togglePoseOnTap != widget.togglePoseOnTap ||
+        oldWidget.interactive != widget.interactive) {
+      _gaze.reset();
+      _scheduleIdle();
+    }
+  }
+
+  void _syncMotion() {
+    if (!_awake) {
+      _idleTimer?.cancel();
+      _tapWindow?.cancel();
+      _staticPetTimer?.cancel();
+      _taps = 0;
+      _holding = false;
+      _touchStart = null;
+      _act = _Act.rest;
+      _ambient.stop();
+      _action.reset();
+      _gaze.reset();
+      _stance.value = _standing ? 1 : 0;
+      if (_disableAnimations) _ambient.reset();
+    } else if (_intermittent) {
+      _ambient.reset();
+      if (!_action.isAnimating && _idleTimer?.isActive != true) _scheduleIdle();
+    } else if (!_ambient.isAnimating) {
+      _ambient.repeat();
+      _scheduleIdle();
+    }
+  }
+
+  void _scheduleIdle() {
+    _idleTimer?.cancel();
+    if (!_awake || _holding || _touchStart != null) return;
+    if (_intermittent) {
+      final peek = widget.mood == CrowMood.peeking;
+      _idleTimer = Timer(
+        Duration(
+          seconds: peek ? 18 + _random.nextInt(19) : 4 + _random.nextInt(6),
+        ),
+        () => _play(peek ? _Act.peek : _Act.glance),
+      );
+      return;
+    }
+    if (!_playful) return;
+    _idleTimer = Timer(Duration(seconds: 8 + _random.nextInt(13)), () {
+      if (_idleQueue.isEmpty) {
+        _idleQueue.addAll([
+          _Act.walk,
+          _Act.peck,
+          _Act.preen,
+          _Act.stretch,
+          _Act.wobble,
+          _Act.shake,
+        ]);
+        _idleQueue.shuffle(_random);
+        _idleQueue.insert(0, _Act.nap);
+      }
+      _play(_idleQueue.removeLast());
+    });
   }
 
   void _changePose() {
     final target = _standing ? 1.0 : 0.0;
-    if (_disableAnimations) {
+    if (!_awake) {
       _stance.value = target;
       return;
     }
-    // Carry momentum across a second tap, including mid-rise reversals.
     _stance.animateWith(
       SpringSimulation(
         const SpringDescription(mass: 1, stiffness: 196, damping: 28),
@@ -130,24 +267,79 @@ class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
     );
   }
 
-  void _syncAmbientTicker() {
-    if (_disableAnimations) {
-      _ambient.stop();
-      _ambient.value = 0;
-      _action.stop();
+  void _play(_Act act) {
+    if (!_awake) return;
+    _idleTimer?.cancel();
+    setState(() => _act = act);
+    _action.duration = Duration(milliseconds: act.ms);
+    if (_holding) {
       _action.value = 0;
-      _isPetting = false;
-      return;
+      _action.animateTo(0.5, duration: const Duration(milliseconds: 230));
+    } else {
+      _action.forward(from: 0);
     }
+  }
+
+  void _petCrow() {
+    HapticFeedback.lightImpact();
+    if (_playful && !_disableAnimations) {
+      _tapWindow?.cancel();
+      _tapWindow = Timer(const Duration(milliseconds: 350), () => _taps = 0);
+      _taps++;
+    }
+    if (_playful && _taps <= 2) {
+      setState(() => _standing = !_standing);
+      _changePose();
+    }
+    if (_disableAnimations) {
+      _showStaticPet();
+    } else if (_taps >= 3) {
+      if (_act != _Act.annoyed) _play(_Act.annoyed);
+    } else {
+      _play(_taps == 2 ? _Act.jump : _Act.pet);
+    }
+  }
+
+  void _showStaticPet() {
     _staticPetTimer?.cancel();
-    _staticPetActive = false;
-    if (!_ambient.isAnimating) {
-      _ambient.repeat();
+    setState(() => _act = _Act.pet);
+    _staticPetTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _act = _Act.rest);
+    });
+  }
+
+  void _track(Offset? point) {
+    if (!_awake) return;
+    _gaze.target = point == null
+        ? Offset.zero
+        : Offset(
+            (point.dx * 2 / widget.size - 1).clamp(-1.0, 1.0),
+            (point.dy * 2 / widget.size - 0.8).clamp(-1.0, 1.0),
+          );
+  }
+
+  void _release(Offset? end) {
+    final start = _touchStart;
+    _touchStart = null;
+    _track(null);
+    if (_holding) {
+      _holding = false;
+      if (_awake) _action.forward();
+    } else if (end != null &&
+        start != null &&
+        start.dy - end.dy > widget.size * 0.27 &&
+        (start.dx - end.dx).abs() < start.dy - end.dy) {
+      _play(_Act.flap);
+    } else if (_act == _Act.rest) {
+      _scheduleIdle();
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _idleTimer?.cancel();
+    _tapWindow?.cancel();
     _staticPetTimer?.cancel();
     _stance.dispose();
     _ambient.dispose();
@@ -155,31 +347,9 @@ class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  void _petCrow() {
-    if (!widget.interactive) return;
-    if (widget.togglePoseOnTap) {
-      setState(() => _standing = !_standing);
-      _changePose();
-    }
-    if (_isPetting) return;
-    HapticFeedback.lightImpact();
-
-    if (_disableAnimations) {
-      _staticPetTimer?.cancel();
-      setState(() => _staticPetActive = true);
-      _staticPetTimer = Timer(const Duration(milliseconds: 900), () {
-        if (mounted) setState(() => _staticPetActive = false);
-      });
-      return;
-    }
-
-    setState(() => _isPetting = true);
-    _action.forward(from: 0);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final art = RepaintBoundary(
+    Widget art = RepaintBoundary(
       child: CustomPaint(
         size: Size(widget.size, widget.size * 760 / 790),
         painter: _CrowMascotPainter(
@@ -188,25 +358,53 @@ class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
           stanceAnimation: _stance,
           ambientAnimation: _ambient,
           actionAnimation: _action,
-          isPetting: _isPetting || _staticPetActive,
+          act: _act,
+          gaze: _gaze,
           grounded: widget.togglePoseOnTap,
           reducedMotion: _disableAnimations,
         ),
       ),
     );
     if (!widget.interactive) return art;
+    if (_playful) {
+      // Observe movement without claiming vertical drags from the board form.
+      art = MouseRegion(
+        onHover: (event) => _track(event.localPosition),
+        onExit: (_) => _track(null),
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (event) {
+            _idleTimer?.cancel();
+            _touchStart = event.localPosition;
+            _track(event.localPosition);
+          },
+          onPointerMove: (event) => _track(event.localPosition),
+          onPointerUp: (event) => _release(event.localPosition),
+          onPointerCancel: (_) => _release(null),
+          child: art,
+        ),
+      );
+    }
     return Semantics(
       button: true,
       label: 'Pet the crow',
-      value: widget.togglePoseOnTap
-          ? (_standing ? 'standing' : 'sitting')
-          : null,
-      hint: widget.togglePoseOnTap
+      value: _playful ? (_standing ? 'standing' : 'sitting') : null,
+      hint: _playful
           ? (_standing ? 'Make the crow sit' : 'Make the crow stand')
           : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _petCrow,
+        onLongPressStart: !_playful
+            ? null
+            : (details) {
+                if (_disableAnimations) {
+                  _showStaticPet();
+                  return;
+                }
+                _holding = true;
+                _play(_Act.pet);
+              },
         child: art,
       ),
     );
@@ -426,7 +624,8 @@ class _CrowMascotPainter extends CustomPainter {
     required this.stanceAnimation,
     required this.ambientAnimation,
     required this.actionAnimation,
-    required this.isPetting,
+    required this.act,
+    required this.gaze,
     required this.grounded,
     required this.reducedMotion,
   });
@@ -435,11 +634,22 @@ class _CrowMascotPainter extends CustomPainter {
   final Animation<double> stanceAnimation;
   final Animation<double> ambientAnimation;
   final Animation<double> actionAnimation;
-  final bool isPetting;
+  final _Act act;
+  final _CrowGaze gaze;
+  bool get isPetting => act == _Act.pet;
   final bool grounded;
   final bool reducedMotion;
 
-  double get stance => stanceAnimation.value;
+  // Temporary actions return to the pose selected by the user.
+  double get stance {
+    final base = stanceAnimation.value;
+    return switch (act) {
+      _Act.walk => base + (1 - base) * _hold(0.18, 0.82),
+      _Act.nap || _Act.peck => base * (1 - _hold(0.17, 0.83)),
+      _ => base,
+    };
+  }
+
   double get ambient => ambientAnimation.value;
   double get action => actionAnimation.value;
 
@@ -478,18 +688,23 @@ class _CrowMascotPainter extends CustomPainter {
   void _withPivot(
     Canvas canvas,
     Offset pivot, {
+    double translateX = 0,
     double translateY = 0,
     double rotateDeg = 0,
     double scaleX = 1,
     double scaleY = 1,
     required VoidCallback draw,
   }) {
-    if (translateY == 0 && rotateDeg == 0 && scaleX == 1 && scaleY == 1) {
+    if (translateX == 0 &&
+        translateY == 0 &&
+        rotateDeg == 0 &&
+        scaleX == 1 &&
+        scaleY == 1) {
       draw();
       return;
     }
     canvas.save();
-    canvas.translate(pivot.dx, pivot.dy + translateY);
+    canvas.translate(pivot.dx + translateX, pivot.dy + translateY);
     if (rotateDeg != 0) canvas.rotate(_degToRad(rotateDeg));
     if (scaleX != 1 || scaleY != 1) canvas.scale(scaleX, scaleY);
     canvas.translate(-pivot.dx, -pivot.dy);
@@ -509,7 +724,31 @@ class _CrowMascotPainter extends CustomPainter {
     return x * x * (3 - 2 * x);
   }
 
+  double _hold(double enter, double leave) =>
+      _ease(action, 0, enter) - _ease(action, leave, 1);
+
+  // Each foot travels only during its own swing. Subtracting the body
+  // displacement keeps the supporting foot anchored to the ground.
+  double get _stride => ((action - 0.18) / 0.64).clamp(0.0, 1.0) * 4;
+
+  Offset _step(bool far, double travel) {
+    if (act != _Act.walk) return Offset.zero;
+    final first = far ? 1.0 : 0.0;
+    final out = _ease(_stride, first, first + 1);
+    final back = _ease(_stride, first + 2, first + 3);
+    return Offset(
+      70 * (out - back) - travel,
+      -42 * math.sin(math.pi * (out + back)).abs(),
+    );
+  }
+
   double _blinkScaleY() {
+    if (act == _Act.glance || act == _Act.peek) {
+      final half = act == _Act.peek ? 0.04 : 0.075;
+      return 1 -
+          0.94 *
+              (_ease(action, 0.5 - half, 0.5) - _ease(action, 0.5, 0.5 + half));
+    }
     final t = (ambient * 2) % 1;
     double blink(double start) =>
         _ease(t, start, start + 0.015) - _ease(t, start + 0.015, start + 0.03);
@@ -573,12 +812,19 @@ class _CrowMascotPainter extends CustomPainter {
   }
 
   // The toes roll forward while the ankles slide under the rising body.
-  void _drawLeg(Canvas canvas, {required bool far, required double tap}) {
-    final ankle = Offset.lerp(
-      far ? const Offset(658, 690) : const Offset(524, 697),
-      far ? const Offset(558, 695) : const Offset(419, 695),
-      stance,
-    )!;
+  void _drawLeg(
+    Canvas canvas, {
+    required bool far,
+    required double tap,
+    required double travel,
+  }) {
+    final ankle =
+        _step(far, travel) +
+        Offset.lerp(
+          far ? const Offset(658, 690) : const Offset(524, 697),
+          far ? const Offset(558, 695) : const Offset(419, 695),
+          stance,
+        )!;
     final hip = Offset.lerp(
       far ? const Offset(588, 633) : const Offset(524, 692),
       far ? const Offset(548, 552) : const Offset(431, 573),
@@ -609,30 +855,64 @@ class _CrowMascotPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (mood == CrowMood.peeking && act != _Act.peek) return;
     final scale = math.min(size.width / 790.0, size.height / 760.0);
     final dx = (size.width - 790.0 * scale) / 2.0 - 65.0 * scale;
     final dy = (size.height - 760.0 * scale) / 2.0 + 15.0 * scale;
 
     canvas.save();
+    if (act == _Act.peek) {
+      canvas.clipRect(Offset.zero & size);
+      canvas.translate(0, size.height - 510 * scale * _hold(0.22, 0.78));
+    }
     canvas.translate(dx, dy);
     canvas.scale(scale);
 
     final breath = reducedMotion ? 0.0 : _breathWave();
-    final isAction = !reducedMotion && actionAnimation.isAnimating;
+    final isAction = !reducedMotion && (isPetting || act == _Act.jump);
+    final walking = act == _Act.walk;
+    final travel = walking
+        ? 70 * (_ease(_stride, 0, 2) - _ease(_stride, 2, 4))
+        : 0.0;
+    final bob = walking ? _singleWave(_stride % 1, 14) : 0.0;
+    final peck = act == _Act.peck
+        ? _doubleWave(((action - 0.17) / 0.66).clamp(0.0, 1.0), 1)
+        : 0.0;
+    final preen = act == _Act.preen ? _hold(0.28, 0.72) : 0.0;
+    final grumpy = act == _Act.annoyed ? _hold(0.2, 0.78) : 0.0;
+    final doze = act == _Act.nap ? _hold(0.2, 0.8) : 0.0;
+    final stretch = act == _Act.stretch ? _hold(0.4, 0.62) : 0.0;
+    final shake = act == _Act.shake
+        ? _singleWave(action, 1) * math.sin(action * 10 * math.pi)
+        : 0.0;
+    final wobble = act == _Act.wobble
+        ? _singleWave(action, 1) * math.sin(action * 4 * math.pi)
+        : 0.0;
+    final scanning = !reducedMotion && mood == CrowMood.looking
+        ? _ease(ambient, 0, 0.025) - _ease(ambient, 0.055, 0.08)
+        : 0.0;
+    final turn = math.max(scanning, math.max(preen, grumpy));
+    final look = gaze.value;
+    canvas.translate(travel, 0);
     final shifting = 4 * stance * (1 - stance);
-    final hop = isAction && !grounded
+    final hop = isAction && (!grounded || act == _Act.jump)
         ? _hopTransform(action)
         : (dy: 0.0, sx: 1.0, sy: 1.0, deg: 0.0);
 
-    final lift = 116 * stance;
+    final lift = 116 * stance + bob;
     final petSmile = !isPetting || reducedMotion
         ? 1.0
         : _ease(action, 0, 0.14) - _ease(action, 0.76, 1);
     final showHappyEye =
-        (isPetting && petSmile > 0.76) || mood == CrowMood.happy;
-    final showSleepEye = !showHappyEye && mood == CrowMood.sleepy;
+        (isPetting && petSmile > 0.76) ||
+        mood == CrowMood.happy ||
+        act == _Act.jump ||
+        (act == _Act.wave && action < 0.8);
+    final showSleepEye =
+        !showHappyEye &&
+        (mood == CrowMood.sleepy || doze > 0.55 || preen > 0.8);
     final showSparkles = !isPetting && mood == CrowMood.happy;
-    final showZzz = !isPetting && mood == CrowMood.sleepy;
+    final showZzz = !isPetting && (mood == CrowMood.sleepy || doze > 0.5);
     final showHearts = isPetting;
 
     // 1. Ground shadow (shrinks slightly at hop apex).
@@ -679,7 +959,9 @@ class _CrowMascotPainter extends CustomPainter {
     // 3. Zzz (sleepy mood).
     if (showZzz) {
       final snore = reducedMotion ? 0.5 : breath;
-      final opacity = reducedMotion ? 0.85 : (0.4 + 0.6 * snore);
+      final opacity = reducedMotion
+          ? 0.85
+          : (0.4 + 0.6 * snore) * (act == _Act.nap ? doze : 1.0);
       canvas.save();
       canvas.translate(
         reducedMotion ? 0 : 10.0 * snore,
@@ -732,7 +1014,12 @@ class _CrowMascotPainter extends CustomPainter {
         _drawLeg(
           canvas,
           far: true,
-          tap: !reducedMotion && mood == CrowMood.idle && !isAction
+          travel: travel,
+          tap: reducedMotion || act != _Act.rest
+              ? 0
+              : mood == CrowMood.thinking
+              ? _doubleWave((ambient * 12) % 1, -22)
+              : mood == CrowMood.idle
               ? _farLegTapDeg() * (1 - stance)
               : 0,
         );
@@ -740,7 +1027,11 @@ class _CrowMascotPainter extends CustomPainter {
           canvas,
           const Offset(381, 643),
           translateY: -lift,
-          rotateDeg: 16 * stance + (isAction ? _singleWave(action, 13.0) : 0),
+          rotateDeg:
+              16 * stance +
+              9 * shake +
+              10 * peck +
+              (isAction ? _singleWave(action, 13.0) : 0),
           draw: () => canvas.drawPath(_CrowPaths.tail, _inkPaint),
         );
 
@@ -751,19 +1042,66 @@ class _CrowMascotPainter extends CustomPainter {
           canvas,
           const Offset(465, 697),
           translateY: -lift,
-          rotateDeg: 3.5 * shifting,
+          rotateDeg:
+              3.5 * shifting +
+              12 * peck +
+              10 * wobble +
+              3 * shake -
+              4 * stretch,
           scaleX: bodyScaleX,
           scaleY: bodyScaleY,
           draw: () {
             canvas.drawPath(_CrowPaths.body, _inkPaint);
+
+            void drawWing() {
+              // Wing.
+              final wingDeg = isAction
+                  ? (grounded
+                        ? _singleWave(action, 14)
+                        : _doubleWave(action, isPetting ? 54.0 : 28.0))
+                  : (!reducedMotion && mood == CrowMood.thinking
+                        ? math.sin(((ambient * 10.0) % 1.0) * 2.0 * math.pi) *
+                              4.0
+                        : 0.0);
+              _withPivot(
+                canvas,
+                const Offset(416, 460),
+                rotateDeg:
+                    wingDeg +
+                    10 * shifting +
+                    12 * preen +
+                    8 * shake +
+                    7 * wobble +
+                    56 * stretch +
+                    4 * bob / 14 +
+                    switch (act) {
+                      _Act.flap => _doubleWave(action, 74),
+                      _Act.wave =>
+                        _hold(0.18, 0.8) *
+                            (85 + 18 * math.sin(action * 6 * math.pi)),
+                      _ => 0.0,
+                    },
+                draw: () {
+                  canvas.drawPath(_CrowPaths.wing, _inkPaint);
+                  canvas.drawPath(_CrowPaths.wingStripe, _whitePaint);
+                },
+              );
+            }
+
+            if (act == _Act.preen) drawWing();
 
             // Head transform based on mood / petting.
             double headDeg = 0;
             double headDy = 0;
             if (!reducedMotion) {
               switch (mood) {
+                case CrowMood.perched:
+                case CrowMood.peeking:
+                  headDeg = -12 * _hold(0.35, 0.64);
+                case CrowMood.waving:
+                case CrowMood.looking:
                 case CrowMood.idle:
-                  headDeg = _curiousDeg();
+                  headDeg = _curiousDeg() * (1 - peck);
                 case CrowMood.thinking:
                   final p = (ambient * 6.0) % 1.0;
                   headDeg = -12.0 + math.sin(p * 2.0 * math.pi) * 4.5;
@@ -783,8 +1121,22 @@ class _CrowMascotPainter extends CustomPainter {
             _withPivot(
               canvas,
               const Offset(498, 430),
-              translateY: headDy,
-              rotateDeg: headDeg - (isPetting ? _singleWave(action, 7) : 0),
+              translateX: look.dx * 19,
+              translateY:
+                  headDy + 14 * peck + 19 * doze - 26 * stretch + 7 * look.dy,
+              rotateDeg:
+                  headDeg -
+                  (isPetting ? _singleWave(action, 7) : 0) +
+                  13 * look.dy -
+                  6 * look.dx +
+                  65 * peck -
+                  preen * (34 + 9 * math.sin(action * math.pi * 12)) +
+                  13 * grumpy +
+                  13 * doze -
+                  14 * stretch -
+                  5 * wobble +
+                  6 * shake +
+                  bob * 0.32,
               draw: () {
                 canvas.drawPath(_CrowPaths.head, _inkPaint);
 
@@ -799,6 +1151,13 @@ class _CrowMascotPainter extends CustomPainter {
                   },
                 );
 
+                // Turn the bill across the head without collapsing the skull.
+                if (turn > 0) {
+                  canvas.save();
+                  canvas.translate(498, 0);
+                  canvas.scale(1 - 2 * turn, 1);
+                  canvas.translate(-498, 0);
+                }
                 // Lower jaw + upper bill.
                 final jawDeg = isPetting && isAction
                     ? _doubleWave(action, 15.0)
@@ -812,6 +1171,12 @@ class _CrowMascotPainter extends CustomPainter {
                   },
                 );
                 canvas.drawPath(_CrowPaths.upperBill, _billPaint);
+                if (turn > 0) canvas.restore();
+                final eyeShift = -85 * turn + 13 * look.dx;
+                if (eyeShift != 0) {
+                  canvas.save();
+                  canvas.translate(eyeShift, 0);
+                }
 
                 // Eyes.
                 if (showHappyEye || showSleepEye) {
@@ -822,7 +1187,9 @@ class _CrowMascotPainter extends CustomPainter {
                 } else {
                   final eyeScaleY = reducedMotion
                       ? 1.0
-                      : _blinkScaleY() * (isPetting ? 1 - petSmile : 1);
+                      : _blinkScaleY() *
+                            (isPetting ? 1 - petSmile : 1) *
+                            (1 - 0.68 * grumpy);
                   _withPivot(
                     canvas,
                     const Offset(534, 317),
@@ -834,38 +1201,24 @@ class _CrowMascotPainter extends CustomPainter {
                         _whitePaint,
                       );
                       canvas.drawCircle(
-                        const Offset(534, 317),
+                        const Offset(534, 317) + look * 8,
                         37.5,
                         _pupilPaint,
                       );
                     },
                   );
                 }
+                if (eyeShift != 0) canvas.restore();
               },
             );
 
-            // Wing.
-            final wingDeg = isAction
-                ? (grounded
-                      ? _singleWave(action, 14)
-                      : _doubleWave(action, isPetting ? 54.0 : 28.0))
-                : (!reducedMotion && mood == CrowMood.thinking
-                      ? math.sin(((ambient * 10.0) % 1.0) * 2.0 * math.pi) * 4.0
-                      : 0.0);
-            _withPivot(
-              canvas,
-              const Offset(416, 460),
-              rotateDeg: wingDeg + 10 * shifting,
-              draw: () {
-                canvas.drawPath(_CrowPaths.wing, _inkPaint);
-                canvas.drawPath(_CrowPaths.wingStripe, _whitePaint);
-              },
-            );
+            if (act != _Act.preen) drawWing();
           },
         );
         _drawLeg(
           canvas,
           far: false,
+          travel: travel,
           tap: isAction && !grounded ? _singleWave(action, 25) : 0,
         );
       },
@@ -881,7 +1234,8 @@ class _CrowMascotPainter extends CustomPainter {
         oldDelegate.ambientAnimation != ambientAnimation ||
         oldDelegate.actionAnimation != actionAnimation ||
         oldDelegate.grounded != grounded ||
-        oldDelegate.isPetting != isPetting ||
+        oldDelegate.act != act ||
+        oldDelegate.gaze != gaze ||
         oldDelegate.reducedMotion != reducedMotion;
   }
 }

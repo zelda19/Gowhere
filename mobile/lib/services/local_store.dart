@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/workspace_models.dart';
@@ -20,7 +21,10 @@ class LocalStore {
         return WorkspacePayload.fromJson(decoded);
       }
       return null;
-    } catch (_) {
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('LocalStore.readCachedWorkspace failed: $error');
+      }
       return null;
     }
   }
@@ -43,7 +47,8 @@ class LocalStore {
         return StoredMemberSession.fromJson(decoded);
       }
       return null;
-    } catch (_) {
+    } catch (error) {
+      if (kDebugMode) debugPrint('LocalStore.readSession failed: $error');
       return null;
     }
   }
@@ -67,7 +72,8 @@ class LocalStore {
           .whereType<Map<String, dynamic>>()
           .map(RecentBoard.fromJson)
           .toList();
-    } catch (_) {
+    } catch (error) {
+      if (kDebugMode) debugPrint('LocalStore.readRecentBoards failed: $error');
       return const [];
     }
   }

@@ -15,9 +15,10 @@ export default function LeafletMap({ pin, onChange }: { pin: Pin | null; onChang
     const node = container.current;
     if (!node) return;
     const instance = L.map(node, { scrollWheelZoom: false }).setView([14.6, 121], 11);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+      subdomains: "abcd",
       maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
     }).addTo(instance);
     instance.on("click", ({ latlng }) => {
       const { lat, lng } = latlng.wrap();

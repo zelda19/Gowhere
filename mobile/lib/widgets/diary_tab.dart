@@ -150,7 +150,7 @@ class _DiaryTabState extends State<DiaryTab> {
                   padding: const EdgeInsets.all(24),
                   child: Column(
                     children: [
-                      const CrowMascot(size: 112, mood: CrowMood.sleepy),
+                      const CrowMascot(size: 140, mood: CrowMood.sleepy),
                       const SizedBox(height: 8),
                       Text(
                         _everyone

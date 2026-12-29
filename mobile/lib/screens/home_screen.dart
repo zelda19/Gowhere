@@ -24,6 +24,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _memberNameController = TextEditingController();
   final TextEditingController _joinController = TextEditingController();
   final ShareIntentBridge _shareIntentBridge = ShareIntentBridge();
+  final _scroll = ScrollController();
 
   List<RecentBoard> _recentBoards = const [];
   bool _joinSelected = false;
@@ -48,6 +49,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _shareIntentBridge.dispose();
     _boardNameController.dispose();
     _memberNameController.dispose();
@@ -132,9 +134,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadRecentBoards();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Removed ${board.name} from this device.'),
-      ),
+      SnackBar(content: Text('Removed ${board.name} from this device.')),
     );
   }
 
@@ -259,12 +259,23 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final hasRecent = _recentBoards.isNotEmpty;
+    final screen = MediaQuery.sizeOf(context);
+    final compact =
+        screen.height < 720 ||
+        screen.width < 350 ||
+        MediaQuery.textScalerOf(context).scale(16) > 20;
+    // Reserve room for the header, board form and phone insets.
+    final crowSize = compact
+        ? 160.0
+        : (screen.height - 548).clamp(176.0, 224.0);
+    final topPadding = compact ? 12.0 : 24.0;
     final error = _joinSelected ? _joinError : _createError;
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 24, 16, 28),
+            controller: _scroll,
+            padding: EdgeInsets.fromLTRB(16, topPadding, 16, compact ? 16 : 28),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: Column(
@@ -304,8 +315,17 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  const Center(
-                    child: CrowMascot(size: 136, togglePoseOnTap: true),
+                  Center(
+                    child: ListenableBuilder(
+                      listenable: _scroll,
+                      builder: (context, child) => TickerMode(
+                        enabled:
+                            !_scroll.hasClients ||
+                            _scroll.offset < topPadding + 56 + crowSize,
+                        child: child!,
+                      ),
+                      child: CrowMascot(size: crowSize, togglePoseOnTap: true),
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Text(

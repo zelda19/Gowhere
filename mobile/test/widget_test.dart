@@ -5,6 +5,7 @@ import 'package:gowhere_mobile/main.dart';
 import 'package:gowhere_mobile/models/workspace_models.dart';
 import 'package:gowhere_mobile/services/gowhere_api.dart';
 import 'package:gowhere_mobile/services/local_store.dart';
+import 'package:gowhere_mobile/widgets/crow_mascot.dart';
 import 'package:material_ui/material_ui.dart' show Size, TextField;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -133,6 +134,27 @@ void main() {
 
     expect(find.text('Noodle Shop'), findsOneWidget);
     expect(find.text('Poblacion · Budget · ★ 5.0'), findsOneWidget);
+    Finder byMood(CrowMood mood) => find.byWidgetPredicate(
+      (widget) => widget is CrowMascot && widget.mood == mood,
+    );
+    expect(byMood(CrowMood.peeking), findsNothing);
+    await tester.tap(byMood(CrowMood.perched));
+    await tester.pumpAndSettle();
+    expect(byMood(CrowMood.happy), findsOneWidget);
+    await tester.ensureVisible(find.text('Done'));
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    expect(byMood(CrowMood.perched), findsNothing);
+    expect(tester.getSize(byMood(CrowMood.looking)).width, 160);
+    await tester.tap(find.text('Diary'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(byMood(CrowMood.sleepy)).width, 140);
+    await tester.tap(find.text('Board'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eat'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'garlic toast');
     await tester.pumpAndSettle();
     expect(find.text('Noodle Shop'), findsNothing);

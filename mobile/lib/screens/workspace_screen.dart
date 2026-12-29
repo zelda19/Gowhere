@@ -129,6 +129,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       }
 
       if (!mounted) return;
+      if (silent && _payload != null) _welcomeNewMembers(_payload!, payload);
       setState(() {
         _payload = payload;
         _activeMember = restored ?? _activeMember;
@@ -159,6 +160,43 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         });
       }
     }
+  }
+
+  void _welcomeNewMembers(WorkspacePayload previous, WorkspacePayload current) {
+    if (current.members.length <= previous.members.length ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    final known = previous.members.map((member) => member.id).toSet();
+    final joined = current.members.where(
+      (member) => !known.contains(member.id),
+    );
+    if (joined.isEmpty) return;
+    final message = joined.length == 1
+        ? '${joined.first.displayName} joined the board'
+        : '${joined.length} people joined the board';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 2),
+        backgroundColor: GoWhereColors.card,
+        content: Row(
+          children: [
+            const CrowMascot(
+              size: 50,
+              mood: CrowMood.waving,
+              interactive: false,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _updateCacheSilently(WorkspacePayload payload) {
@@ -684,6 +722,66 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
+  Widget _boardControls(List<Place> filtered, {required bool showGroupPoll}) {
+    final toggle = SlidingPillToggle<BoardMode>(
+      compact: true,
+      options: const [
+        SlidingPillOption(value: BoardMode.eat, label: 'Eat'),
+        SlidingPillOption(value: BoardMode.trip, label: 'Trip'),
+      ],
+      selected: _mode,
+      onChanged: (next) => setState(() => _mode = next),
+    );
+    final actions = Wrap(
+      spacing: 6,
+      children: [
+        if (showGroupPoll)
+          _CompactActionPill(
+            icon: const Icon(
+              Icons.groups_outlined,
+              size: 15,
+              color: GoWhereColors.primary,
+            ),
+            label: 'Group poll',
+            onTap: () => _openOutingPoll(null),
+          ),
+        _CompactActionPill(
+          icon: filtered.isEmpty
+              ? null
+              : Transform.translate(
+                  offset: const Offset(0, -3),
+                  child: const CrowMascot(
+                    size: 36,
+                    mood: CrowMood.perched,
+                    interactive: false,
+                  ),
+                ),
+          label: 'Spin',
+          onTap: filtered.isEmpty ? null : () => _openSpinner(filtered),
+        ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Reserve a row for the actions when both labels need more room.
+        final minToggle = (MediaQuery.textScalerOf(context).scale(13.5) * 6)
+            .clamp(81.0, 144.0);
+        const actionWidth = 208.0;
+        final toggleWidth = showGroupPoll
+            ? (constraints.maxWidth - actionWidth).clamp(minToggle, 144.0)
+            : 144.0;
+        return Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 6,
+          children: [
+            SizedBox(width: toggleWidth, child: toggle),
+            actions,
+          ],
+        );
+      },
+    );
+  }
+
   Widget _buildBody(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
@@ -842,49 +940,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 144),
-                            child: SlidingPillToggle<BoardMode>(
-                              compact: true,
-                              options: const [
-                                SlidingPillOption(
-                                  value: BoardMode.eat,
-                                  label: 'Eat',
-                                ),
-                                SlidingPillOption(
-                                  value: BoardMode.trip,
-                                  label: 'Trip',
-                                ),
-                              ],
-                              selected: _mode,
-                              onChanged: (next) => setState(() => _mode = next),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      if (activeOuting == null) ...[
-                        _CompactActionPill(
-                          icon: Icons.groups_outlined,
-                          label: 'Group poll',
-                          onTap: () => _openOutingPoll(null),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      _CompactActionPill(
-                        icon: Icons.casino_outlined,
-                        label: 'Spin',
-                        onTap: filtered.isEmpty
-                            ? null
-                            : () => _openSpinner(filtered),
-                      ),
-                    ],
-                  ),
+                  _boardControls(filtered, showGroupPoll: activeOuting == null),
                   const SizedBox(height: 8),
                   FilterBar(
                     mode: _mode,
@@ -908,7 +964,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       children: [
-                        const CrowMascot(size: 112, mood: CrowMood.idle),
+                        const CrowMascot(size: 160, mood: CrowMood.looking),
                         const SizedBox(height: 8),
                         Text(
                           modePlaces.isEmpty
@@ -997,7 +1053,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         IndexedStack(
           index: _tabIndex,
           children: [
-            TickerMode(enabled: _tabIndex == 0, child: boardTab),
+            TickerMode(
+              enabled:
+                  _tabIndex == 0 && ModalRoute.isCurrentOf(context) == true,
+              child: boardTab,
+            ),
             _mapMounted ? mapTab : const SizedBox.shrink(),
             TickerMode(enabled: _tabIndex == 2, child: diaryTab),
           ],
@@ -1026,6 +1086,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             bottom: 0,
             child: FloatingNavDock(
               selectedIndex: _tabIndex,
+              showCrowPeek: filtered.isNotEmpty && !showOutingPill,
               onSelect: (index) => setState(() {
                 _tabIndex = index;
                 if (index == 1) _mapMounted = true;
@@ -1045,7 +1106,7 @@ class _CompactActionPill extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final Widget? icon;
   final String label;
   final VoidCallback? onTap;
 
@@ -1059,6 +1120,7 @@ class _CompactActionPill extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Container(
           height: 38,
+          constraints: const BoxConstraints(minWidth: 86),
           padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
             color: GoWhereColors.card,
@@ -1067,13 +1129,9 @@ class _CompactActionPill extends StatelessWidget {
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 15,
-                color: enabled ? GoWhereColors.primary : GoWhereColors.muted,
-              ),
-              const SizedBox(width: 5),
+              if (icon != null) ...[icon!, const SizedBox(width: 5)],
               Text(
                 label,
                 style: TextStyle(
