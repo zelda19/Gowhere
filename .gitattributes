@@ -1,6 +1,5 @@
-# Hide generated scaffolds and tooling scripts from GitHub's language bar
-mobile/linux/** linguist-generated=true
-mobile/android/**/*.kts linguist-vendored=true
-_tools/** linguist-vendored=true
-app/*.mjs linguist-vendored=true
-app/tests/*.mjs linguist-vendored=true
+# Only Dart (Flutter) and TypeScript count toward GitHub language stats
+* linguist-detectable=false
+*.dart linguist-detectable=true
+*.ts linguist-detectable=true
+*.tsx linguist-detectable=true
