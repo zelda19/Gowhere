@@ -2,7 +2,7 @@
 
 # GoWhere
 
-**"Where do you wanna eat?" "Idk, you pick." — not anymore.**
+**"Where do you wanna eat?" "Idk, you pick." Not anymore.**
 
 A mobile app, zero-login Shared Eat & Trip Board PWA. Good for when you're deciding solo, and good for when the whole group chat is being indecisive.
 
@@ -20,7 +20,7 @@ A mobile app, zero-login Shared Eat & Trip Board PWA. Good for when you're decid
 
 ## Why I made this
 
-Every time my friends and I try to figure out where to eat, it turns into 30 minutes of scrolling through a group chat and nobody actually deciding. So I built GoWhere to kill that. No logins, no OAuth, no "download our app first" — just a board link (`/w/[share_code]`) you send to people.
+Every time my friends and I try to figure out where to eat, it turns into 30 minutes of scrolling through a group chat and nobody actually deciding. So I built GoWhere to kill that. No logins, no OAuth, no "download our app first", just a board link (`/w/[share_code]`) you send to people.
 
 - **On your own:** open the board, filter by budget/distance/whatever, and hit **Pick for Me**.
 - **With friends:** everyone taps the link, picks a name, RSVPs, votes, and you lock in a winner in like a minute.
@@ -32,11 +32,11 @@ Every time my friends and I try to figure out where to eat, it turns into 30 min
 
 | Feature | What it does |
 | --- | --- |
-| **Eat & Trip Boards** | One board, two modes — restaurants/cafes (`Eat`) or hangouts/trips (`Trip`). |
+| **Eat & Trip Boards** | One board, two modes: restaurants/cafes (`Eat`) or hangouts/trips (`Trip`). |
 | **5 filters** | Who's coming (RSVP), budget (`Budget`/`Mid`/`Pricey`/`Splurge`), cuisine or vibe tags (include and exclude), distance radius (Haversine km from a pin), and "new to me" / "new to everyone coming". |
 | **Solo picker + tie-breaker** | Randomizes from whatever's left after your filters, or breaks ties when a group poll ends in a draw. |
 | **Live group outings** | RSVP (`Going` / `Maybe` / `Out`) with budget caps and dietary notes, upvote/veto spots in real time over Supabase Realtime, lock the winner, log the visit. |
-| **Map + diary** | Leaflet/OpenStreetMap view (lazy-loaded), Nominatim search, and it'll even parse a pasted Google Maps link (`@lat,lng` or `!3d...!4d...`). Keeps a visit diary — 1-5 stars, notes, what you ordered, photos. |
+| **Map + diary** | Leaflet/OpenStreetMap view (lazy-loaded), Nominatim search, and it'll even parse a pasted Google Maps link (`@lat,lng` or `!3d...!4d...`). Keeps a visit diary with 1-5 stars, notes, what you ordered, and photos. |
 | **Actually a PWA** | Installable, safe-area drawers, scroll-reveal that's GPU-only and respects `prefers-reduced-motion`, header that frosts up on scroll. |
 
 ---
@@ -44,15 +44,15 @@ Every time my friends and I try to figure out where to eat, it turns into 30 min
 ## How you'd actually use it
 
 1. Make a board on `/`, get a `/w/[share_code]` link nobody could guess.
-2. Add spots — budget tier, rough per-person cost in PHP, tags, a couple photos (2 MB max), and coords (pin it, search it, or just paste a Google Maps link).
+2. Add spots with a budget tier, rough per-person cost in PHP, tags, a couple photos (2 MB max), and coords (pin it, search it, or just paste a Google Maps link).
 3. Filter it down and hit **Pick for Me**, or spin up a Group Outing so people can RSVP/upvote/veto live.
-4. Lock the winner, mark it **Visited**, rate it, leave a note — it lands in the shared diary.
+4. Lock the winner, mark it **Visited**, rate it, and leave a note so it lands in the shared diary.
 
 ---
 
 ## How it's put together
 
-I kept the Postgres Row Level Security locked all the way down — no anonymous reads, no anonymous writes, period.
+I kept Postgres Row Level Security locked all the way down: no anonymous reads, no anonymous writes.
 
 ```mermaid
 flowchart LR
@@ -139,7 +139,7 @@ python3 -I _tools/links.py --skip awesome-design-md
 
 | Path | What's there |
 | --- | --- |
-| `app/` | The actual Next.js app — components, API route handlers, tests, Supabase migrations |
+| `app/` | The actual Next.js app: components, API route handlers, tests, Supabase migrations |
 | `stages/` | The 4 stages I built this in (`01_spec`, `02_ux-wireframes`, `03_mvp-build`, `04_verify`) |
 | `_shared/` | Product vision, architecture notes, data model, UI conventions |
 | `_tools/` | Link/index scripts |
