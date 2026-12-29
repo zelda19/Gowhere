@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../config/constants.dart';
 import '../models/workspace_models.dart';
 import '../theme/gowhere_theme.dart';
+import 'crow_mascot.dart';
 import 'share_card_sheet.dart';
 
 Future<Place?> showSpinnerSheet({
@@ -119,7 +120,14 @@ class _SpinnerSheetBodyState extends State<_SpinnerSheetBody> {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          Center(
+            child: CrowMascot(
+              size: 108,
+              mood: _spinning ? CrowMood.thinking : CrowMood.happy,
+            ),
+          ),
+          const SizedBox(height: 6),
           Text(
             _spinning ? 'Picking for you...' : 'Tonight is...',
             textAlign: TextAlign.center,

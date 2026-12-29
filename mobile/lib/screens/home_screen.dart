@@ -5,6 +5,7 @@ import '../services/gowhere_api.dart';
 import '../services/local_store.dart';
 import '../theme/gowhere_theme.dart';
 import '../utils/share_intent.dart';
+import '../widgets/crow_mascot.dart';
 import '../widgets/editorial_ui.dart';
 import 'workspace_screen.dart';
 
@@ -126,6 +127,17 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _recentBoards = boards);
   }
 
+  Future<void> _forgetBoard(RecentBoard board) async {
+    await widget.localStore.forgetBoard(board.shareCode);
+    await _loadRecentBoards();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Removed ${board.name} from this device.'),
+      ),
+    );
+  }
+
   Future<void> _createBoard() async {
     final boardName = _boardNameController.text.trim();
     final memberName = _memberNameController.text.trim();
@@ -152,7 +164,6 @@ class _HomeScreenState extends State<HomeScreen> {
         StoredMemberSession(
           workspaceId: result.workspace.id,
           memberId: result.member.id,
-          sessionToken: result.sessionToken,
         ),
       );
       await widget.localStore.upsertRecentBoard(
@@ -166,10 +177,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       _boardNameController.clear();
       _memberNameController.clear();
-      await _openWorkspace(
-        result.workspace.shareCode,
-        initialRecoveryCode: result.recoveryCode,
-      );
+      await _openWorkspace(result.workspace.shareCode);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _createError = e.message);
@@ -196,14 +204,12 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openWorkspace(
     String shareCode, {
     SharedSpotDraft? initialSharedSpot,
-    String? initialRecoveryCode,
   }) async {
     final page = WorkspaceScreen(
       shareCode: shareCode,
       api: widget.api,
       localStore: widget.localStore,
       initialSharedSpot: initialSharedSpot,
-      initialRecoveryCode: initialRecoveryCode,
     );
     await Navigator.of(context).push(
       MediaQuery.disableAnimationsOf(context)
@@ -215,15 +221,6 @@ class _HomeScreenState extends State<HomeScreen> {
           : MaterialPageRoute<void>(builder: (_) => page),
     );
     await _loadRecentBoards();
-  }
-
-  Future<void> _forgetRecentBoard(RecentBoard board) async {
-    await widget.localStore.forgetBoard(board.shareCode);
-    await _loadRecentBoards();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Forgot ${board.name} on this device.')),
-    );
   }
 
   InputDecoration _inputDecoration(String label, String hint) {
@@ -275,14 +272,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   Row(
                     children: [
-                      const CircleAvatar(
-                        radius: 18,
-                        backgroundColor: GoWhereColors.mist,
-                        child: Icon(
-                          Icons.explore_outlined,
-                          size: 20,
-                          color: GoWhereColors.primaryActive,
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: const BoxDecoration(
+                          color: GoWhereColors.mist,
+                          shape: BoxShape.circle,
                         ),
+                        alignment: Alignment.center,
+                        child: const CrowMarkIcon(size: 36),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -305,7 +303,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
+                  const Center(
+                    child: CrowMascot(size: 136, mood: CrowMood.idle),
+                  ),
+                  const SizedBox(height: 10),
                   Text(
                     hasRecent
                         ? 'Pick up where you left off.'
@@ -351,11 +353,11 @@ class _HomeScreenState extends State<HomeScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               IconButton(
-                                tooltip: 'Forget board',
-                                onPressed: () => _forgetRecentBoard(board),
+                                tooltip: 'Remove board',
+                                onPressed: () => _forgetBoard(board),
                                 icon: const Icon(
                                   Icons.delete_outline_rounded,
-                                  size: 19,
+                                  size: 20,
                                   color: GoWhereColors.muted,
                                 ),
                               ),

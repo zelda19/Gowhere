@@ -7,7 +7,6 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val channelName = "app.gowhere/share_intent"
-    private val maxSharedLength = 2048
     private var methodChannel: MethodChannel? = null
     private var pendingSharedText: String? = null
 
@@ -39,11 +38,7 @@ class MainActivity : FlutterActivity() {
     private fun extractSharedText(intent: Intent?): String? {
         if (intent?.action != Intent.ACTION_SEND) return null
         if (intent.type != "text/plain") return null
-        val raw = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
-        val sanitized = raw
-            .take(maxSharedLength)
-            .replace(Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]"), "")
-            .trim()
-        return sanitized.ifEmpty { null }
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+        return if (text.isNullOrEmpty()) null else text
     }
 }

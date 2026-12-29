@@ -20,7 +20,6 @@ typedef VoteChangedCallback = void Function(
 Future<void> showSwipeVoteSheet({
   required BuildContext context,
   required String shareCode,
-  String? sessionToken,
   required Outing outing,
   required Member activeMember,
   required List<Place> places,
@@ -41,7 +40,6 @@ Future<void> showSwipeVoteSheet({
     ),
     builder: (ctx) => SwipeVoteSheet(
       shareCode: shareCode,
-      sessionToken: sessionToken,
       outing: outing,
       activeMember: activeMember,
       places: places,
@@ -58,7 +56,6 @@ class SwipeVoteSheet extends StatefulWidget {
   const SwipeVoteSheet({
     super.key,
     required this.shareCode,
-    this.sessionToken,
     required this.outing,
     required this.activeMember,
     required this.places,
@@ -68,7 +65,6 @@ class SwipeVoteSheet extends StatefulWidget {
   });
 
   final String shareCode;
-  final String? sessionToken;
   final Outing outing;
   final Member activeMember;
   final List<Place> places;
@@ -192,7 +188,7 @@ class _SwipeVoteSheetState extends State<SwipeVoteSheet> {
       final vote = await widget.api.setVote(
         shareCode: widget.shareCode,
         outingId: widget.outing.id,
-        sessionToken: widget.sessionToken,
+        memberId: widget.activeMember.id,
         placeId: place.id,
         voteType: voteType,
       );

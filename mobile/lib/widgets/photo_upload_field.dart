@@ -2,27 +2,61 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../services/photo_service.dart';
+import '../services/gowhere_api.dart';
 import '../theme/gowhere_theme.dart';
-import '../utils/external_url_policy.dart';
 
-/// Deferred photo picker: shows a local memory preview immediately and never
-/// uploads until the parent form confirms Save.
+const int _maxPhotoBytes = 2 * 1024 * 1024;
+
+String _mimeForFilename(String name) {
+  final lower = name.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
+
+String _mimeFromBytes(Uint8List bytes, String fallbackName) {
+  if (bytes.length >= 8 &&
+      bytes[0] == 137 &&
+      bytes[1] == 80 &&
+      bytes[2] == 78 &&
+      bytes[3] == 71) {
+    return 'image/png';
+  }
+  if (bytes.length >= 12 &&
+      bytes[0] == 82 &&
+      bytes[1] == 73 &&
+      bytes[2] == 70 &&
+      bytes[3] == 70 &&
+      bytes[8] == 87 &&
+      bytes[9] == 69 &&
+      bytes[10] == 66 &&
+      bytes[11] == 80) {
+    return 'image/webp';
+  }
+  if (bytes.length >= 3 &&
+      bytes[0] == 255 &&
+      bytes[1] == 216 &&
+      bytes[2] == 255) {
+    return 'image/jpeg';
+  }
+  return _mimeForFilename(fallbackName);
+}
+
 class PhotoUploadField extends StatefulWidget {
   const PhotoUploadField({
     super.key,
+    required this.shareCode,
+    required this.memberId,
+    required this.api,
     required this.controller,
-    this.pendingPhoto,
-    this.onPendingPhotoChanged,
     this.label = 'Photo',
-    this.enabled = true,
   });
 
+  final String shareCode;
+  final String memberId;
+  final GoWhereApi api;
   final TextEditingController controller;
-  final PendingPhoto? pendingPhoto;
-  final ValueChanged<PendingPhoto?>? onPendingPhotoChanged;
   final String label;
-  final bool enabled;
 
   @override
   State<PhotoUploadField> createState() => _PhotoUploadFieldState();
@@ -30,12 +64,11 @@ class PhotoUploadField extends StatefulWidget {
 
 class _PhotoUploadFieldState extends State<PhotoUploadField> {
   final ImagePicker _picker = ImagePicker();
-  bool _picking = false;
+  bool _uploading = false;
   bool _showUrlInput = false;
 
-  Future<void> _pickPhoto(ImageSource source) async {
-    if (_picking || !widget.enabled) return;
-    setState(() => _picking = true);
+  Future<void> _pickAndUpload(ImageSource source) async {
+    if (_uploading) return;
 
     XFile? file;
     try {
@@ -47,7 +80,6 @@ class _PhotoUploadFieldState extends State<PhotoUploadField> {
       );
     } on PlatformException {
       if (!mounted) return;
-      setState(() => _picking = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -60,51 +92,52 @@ class _PhotoUploadFieldState extends State<PhotoUploadField> {
       return;
     } catch (_) {
       if (!mounted) return;
-      setState(() => _picking = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not open photo picker.')),
       );
       return;
     }
 
-    if (file == null || !mounted) {
-      if (mounted) setState(() => _picking = false);
-      return;
-    }
+    if (file == null || !mounted) return;
 
     final bytes = await file.readAsBytes();
     if (!mounted) return;
-    setState(() => _picking = false);
 
-    if (bytes.length > maxPhotoBytes) {
+    if (bytes.length > _maxPhotoBytes) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Photo must be at most 2 MB.')),
       );
       return;
     }
 
-    final staged = PendingPhoto.fromBytes(
-      bytes: bytes,
-      filename: file.name.isNotEmpty ? file.name : 'photo.jpg',
-    );
-    if (staged == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Choose a JPEG, PNG, or WebP photo.')),
-      );
-      return;
-    }
+    final mimeType = _mimeFromBytes(bytes, file.name);
+    setState(() => _uploading = true);
 
-    widget.onPendingPhotoChanged?.call(staged);
-    setState(() {});
+    try {
+      final url = await widget.api.uploadPhoto(
+        shareCode: widget.shareCode,
+        memberId: widget.memberId,
+        bytes: bytes,
+        filename: file.name.isNotEmpty ? file.name : 'photo.jpg',
+        mimeType: mimeType,
+      );
+      if (!mounted) return;
+      widget.controller.text = url;
+      setState(() {});
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final pending = widget.pendingPhoto;
-    final rawUrl = widget.controller.text.trim();
-    final safeUri = ExternalUrlPolicy.validateImageUrl(rawUrl);
-    final hasPreview = pending != null || safeUri != null;
+    final url = widget.controller.text.trim();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -113,49 +146,33 @@ class _PhotoUploadFieldState extends State<PhotoUploadField> {
           children: [
             Expanded(child: Text(widget.label, style: textTheme.titleMedium)),
             TextButton(
-              onPressed: widget.enabled
-                  ? () => setState(() => _showUrlInput = !_showUrlInput)
-                  : null,
+              onPressed: () => setState(() => _showUrlInput = !_showUrlInput),
               child: Text(_showUrlInput ? 'Hide URL' : 'Paste URL'),
             ),
           ],
         ),
-        if (hasPreview) ...[
+        if (url.isNotEmpty) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(GoWhereRadii.card),
             child: AspectRatio(
               aspectRatio: 16 / 9,
-              child: pending != null
-                  ? Image.memory(
-                      pending.bytes,
-                      fit: BoxFit.cover,
-                      cacheWidth: 900,
-                      gaplessPlayback: true,
-                    )
-                  : Image.network(
-                      safeUri!.toString(),
-                      fit: BoxFit.cover,
-                      cacheWidth: 900,
-                      gaplessPlayback: true,
-                      errorBuilder: (_, _, _) => const ColoredBox(
-                        color: GoWhereColors.sand,
-                        child: Center(
-                          child: Icon(
-                            Icons.broken_image_outlined,
-                            color: GoWhereColors.muted,
-                          ),
-                        ),
-                      ),
+              child: Image.network(
+                url,
+                fit: BoxFit.cover,
+                cacheWidth: 900,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => const ColoredBox(
+                  color: GoWhereColors.sand,
+                  child: Center(
+                    child: Icon(
+                      Icons.broken_image_outlined,
+                      color: GoWhereColors.muted,
                     ),
+                  ),
+                ),
+              ),
             ),
           ),
-          if (pending != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Uploads when you tap Save',
-              style: textTheme.bodySmall?.copyWith(color: GoWhereColors.muted),
-            ),
-          ],
           const SizedBox(height: 8),
         ],
         Wrap(
@@ -163,11 +180,13 @@ class _PhotoUploadFieldState extends State<PhotoUploadField> {
           runSpacing: 8,
           children: [
             OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42)),
-              onPressed: !widget.enabled || _picking
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 42),
+              ),
+              onPressed: _uploading
                   ? null
-                  : () => _pickPhoto(ImageSource.camera),
-              icon: _picking
+                  : () => _pickAndUpload(ImageSource.camera),
+              icon: _uploading
                   ? const SizedBox(
                       width: 16,
                       height: 16,
@@ -177,23 +196,24 @@ class _PhotoUploadFieldState extends State<PhotoUploadField> {
               label: const Text('Camera'),
             ),
             OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42)),
-              onPressed: !widget.enabled || _picking
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(0, 42),
+              ),
+              onPressed: _uploading
                   ? null
-                  : () => _pickPhoto(ImageSource.gallery),
+                  : () => _pickAndUpload(ImageSource.gallery),
               icon: const Icon(Icons.photo_library_outlined, size: 18),
               label: const Text('Gallery'),
             ),
-            if (hasPreview || rawUrl.isNotEmpty)
+            if (url.isNotEmpty)
               TextButton.icon(
                 style: TextButton.styleFrom(
                   foregroundColor: GoWhereColors.error,
                   minimumSize: const Size(0, 42),
                 ),
-                onPressed: !widget.enabled || _picking
+                onPressed: _uploading
                     ? null
                     : () {
-                        widget.onPendingPhotoChanged?.call(null);
                         widget.controller.clear();
                         setState(() {});
                       },
@@ -207,25 +227,14 @@ class _PhotoUploadFieldState extends State<PhotoUploadField> {
           TextField(
             controller: widget.controller,
             keyboardType: TextInputType.url,
-            enabled: widget.enabled,
-            onChanged: (_) {
-              if (widget.pendingPhoto != null) {
-                widget.onPendingPhotoChanged?.call(null);
-              }
-              setState(() {});
-            },
+            onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               hintText: 'https://...',
-              errorText: rawUrl.isNotEmpty && safeUri == null
-                  ? 'Use a valid HTTPS image URL.'
-                  : null,
               filled: true,
               fillColor: GoWhereColors.canvas,
               isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 13,
-              ),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(GoWhereRadii.button),
                 borderSide: const BorderSide(color: GoWhereColors.hairline),

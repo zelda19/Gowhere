@@ -19,7 +19,7 @@ Color parseAvatarColor(String? hex, String seed) {
   return avatarColors[hash % avatarColors.length];
 }
 
-Future<AuthSessionResult?> showMemberPickerSheet({
+Future<Member?> showMemberPickerSheet({
   required BuildContext context,
   required String shareCode,
   required List<Member> members,
@@ -27,7 +27,7 @@ Future<AuthSessionResult?> showMemberPickerSheet({
   Member? activeMember,
   required bool canClose,
 }) {
-  return showModalBottomSheet<AuthSessionResult>(
+  return showModalBottomSheet<Member>(
     context: context,
     sheetAnimationStyle: GoWhereTheme.sheetAnimation(context),
     isScrollControlled: true,
@@ -70,15 +70,12 @@ class _MemberPickerSheetBody extends StatefulWidget {
 
 class _MemberPickerSheetBodyState extends State<_MemberPickerSheetBody> {
   final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _recoveryController = TextEditingController();
-  Member? _claimTarget;
   bool _submitting = false;
   String? _error;
 
   @override
   void dispose() {
     _nameController.dispose();
-    _recoveryController.dispose();
     super.dispose();
   }
 
@@ -95,12 +92,12 @@ class _MemberPickerSheetBodyState extends State<_MemberPickerSheetBody> {
     });
 
     try {
-      final result = await widget.api.joinWorkspace(
+      final member = await widget.api.joinWorkspace(
         shareCode: widget.shareCode,
         displayName: name,
       );
       if (!mounted) return;
-      Navigator.of(context).pop(result);
+      Navigator.of(context).pop(member);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
@@ -111,60 +108,10 @@ class _MemberPickerSheetBodyState extends State<_MemberPickerSheetBody> {
     }
   }
 
-  Future<void> _claimMember(Member member, {required bool legacyClaim}) async {
-    final code = _recoveryController.text.trim();
-    if (!legacyClaim && code.isEmpty) {
-      setState(() => _error = 'Enter your recovery code.');
-      return;
-    }
-
-    setState(() {
-      _submitting = true;
-      _error = null;
-    });
-    try {
-      final result = await widget.api.claimMember(
-        shareCode: widget.shareCode,
-        memberId: member.id,
-        recoveryCode: legacyClaim ? null : code,
-        legacyClaim: legacyClaim,
-      );
-      if (!mounted) return;
-      Navigator.of(context).pop(result);
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.message);
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
-  }
-
-  InputDecoration _inputDecoration(String hint) {
-    return InputDecoration(
-      hintText: hint,
-      filled: true,
-      fillColor: GoWhereColors.canvas,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(GoWhereRadii.button),
-        borderSide: const BorderSide(color: GoWhereColors.hairline),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(GoWhereRadii.button),
-        borderSide: const BorderSide(color: GoWhereColors.hairline),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(GoWhereRadii.button),
-        borderSide: const BorderSide(color: GoWhereColors.primary, width: 1.5),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    final claimTarget = _claimTarget;
 
     return PopScope(
       canPop: widget.canClose,
@@ -209,7 +156,7 @@ class _MemberPickerSheetBodyState extends State<_MemberPickerSheetBody> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Reclaim your profile with a recovery code or join as someone new.',
+                'Pick your name on this board or join as someone new.',
                 style: textTheme.bodyMedium,
               ),
               if (widget.members.isNotEmpty) ...[
@@ -218,8 +165,7 @@ class _MemberPickerSheetBodyState extends State<_MemberPickerSheetBody> {
                   spacing: 8,
                   runSpacing: 8,
                   children: widget.members.map((member) {
-                    final isCurrent = member.id == widget.activeMember?.id;
-                    final isTargeted = member.id == claimTarget?.id;
+                    final isSelected = member.id == widget.activeMember?.id;
                     final color = parseAvatarColor(
                       member.avatarColor,
                       member.displayName,
@@ -229,17 +175,7 @@ class _MemberPickerSheetBodyState extends State<_MemberPickerSheetBody> {
                         : '?';
 
                     return InkWell(
-                      onTap: () {
-                        if (isCurrent && widget.canClose) {
-                          Navigator.of(context).pop();
-                          return;
-                        }
-                        setState(() {
-                          _claimTarget = member;
-                          _recoveryController.clear();
-                          _error = null;
-                        });
-                      },
+                      onTap: () => Navigator.of(context).pop(member),
                       borderRadius: BorderRadius.circular(GoWhereRadii.pill),
                       child: Container(
                         constraints: const BoxConstraints(minHeight: 44),
@@ -248,14 +184,13 @@ class _MemberPickerSheetBodyState extends State<_MemberPickerSheetBody> {
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: (isCurrent || isTargeted)
+                          color: isSelected
                               ? GoWhereColors.mist
                               : GoWhereColors.sand,
-                          borderRadius: BorderRadius.circular(
-                            GoWhereRadii.pill,
-                          ),
+                          borderRadius:
+                              BorderRadius.circular(GoWhereRadii.pill),
                           border: Border.all(
-                            color: (isCurrent || isTargeted)
+                            color: isSelected
                                 ? GoWhereColors.primary
                                 : GoWhereColors.hairline,
                           ),
@@ -291,70 +226,42 @@ class _MemberPickerSheetBodyState extends State<_MemberPickerSheetBody> {
                   }).toList(),
                 ),
               ],
-              if (claimTarget != null) ...[
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: GoWhereColors.canvas,
-                    borderRadius: BorderRadius.circular(GoWhereRadii.card),
-                    border: Border.all(color: GoWhereColors.hairline),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Sign in as ${claimTarget.displayName}',
-                        style: textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 6),
-                      if (claimTarget.hasCredential == false) ...[
-                        Text(
-                          'This profile predates recovery codes. Claim it once to protect it on this device.',
-                          style: textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 10),
-                        ElevatedButton(
-                          onPressed: _submitting
-                              ? null
-                              : () => _claimMember(
-                                  claimTarget,
-                                  legacyClaim: true,
-                                ),
-                          child: Text('Claim ${claimTarget.displayName}'),
-                        ),
-                      ] else ...[
-                        TextField(
-                          controller: _recoveryController,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: _inputDecoration('XXXX-XXXX-XXXX-XXXX'),
-                          style: const TextStyle(fontFamily: 'monospace'),
-                        ),
-                        const SizedBox(height: 10),
-                        ElevatedButton(
-                          onPressed: _submitting
-                              ? null
-                              : () => _claimMember(
-                                  claimTarget,
-                                  legacyClaim: false,
-                                ),
-                          child: const Text('Verify & Sign In'),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
               const SizedBox(height: 20),
               const Divider(height: 1),
               const SizedBox(height: 16),
-              Text('Join as new member', style: textTheme.titleMedium),
+              Text(
+                'Join as new member',
+                style: textTheme.titleMedium,
+              ),
               const SizedBox(height: 8),
               TextField(
                 controller: _nameController,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submitting ? null : _joinAsNewMember(),
-                decoration: _inputDecoration('Your display name'),
+                decoration: InputDecoration(
+                  hintText: 'Your display name',
+                  filled: true,
+                  fillColor: GoWhereColors.canvas,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 14,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(GoWhereRadii.button),
+                    borderSide: const BorderSide(color: GoWhereColors.hairline),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(GoWhereRadii.button),
+                    borderSide: const BorderSide(color: GoWhereColors.hairline),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(GoWhereRadii.button),
+                    borderSide: const BorderSide(
+                      color: GoWhereColors.primary,
+                      width: 1.5,
+                    ),
+                  ),
+                ),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 8),

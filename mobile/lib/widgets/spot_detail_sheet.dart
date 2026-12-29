@@ -5,9 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config/constants.dart';
 import '../models/workspace_models.dart';
 import '../services/gowhere_api.dart';
-import '../services/photo_service.dart';
 import '../theme/gowhere_theme.dart';
-import '../utils/external_url_policy.dart';
 import 'editorial_ui.dart';
 import 'photo_upload_field.dart';
 import 'place_card.dart';
@@ -34,13 +32,11 @@ Future<SpotDetailAction?> showSpotDetailSheet({
   required String shareCode,
   required Place place,
   required Member activeMember,
-  String? sessionToken,
   required List<Member> members,
   required List<PlaceVisit> visits,
   required GoWhereApi api,
   SpotVoteState? vote,
   Future<SpotVoteState?> Function()? onVote,
-  VoidCallback? onUnauthorized,
 }) {
   return showModalBottomSheet<SpotDetailAction>(
     context: context,
@@ -56,13 +52,11 @@ Future<SpotDetailAction?> showSpotDetailSheet({
       shareCode: shareCode,
       place: place,
       activeMember: activeMember,
-      sessionToken: sessionToken,
       members: members,
       visits: visits,
       api: api,
       vote: vote,
       onVote: onVote,
-      onUnauthorized: onUnauthorized,
     ),
   );
 }
@@ -72,25 +66,21 @@ class _SpotDetailSheetBody extends StatefulWidget {
     required this.shareCode,
     required this.place,
     required this.activeMember,
-    this.sessionToken,
     required this.members,
     required this.visits,
     required this.api,
     required this.vote,
     required this.onVote,
-    this.onUnauthorized,
   });
 
   final String shareCode;
   final Place place;
   final Member activeMember;
-  final String? sessionToken;
   final List<Member> members;
   final List<PlaceVisit> visits;
   final GoWhereApi api;
   final SpotVoteState? vote;
   final Future<SpotVoteState?> Function()? onVote;
-  final VoidCallback? onUnauthorized;
 
   @override
   State<_SpotDetailSheetBody> createState() => _SpotDetailSheetBodyState();
@@ -105,7 +95,6 @@ class _SpotDetailSheetBodyState extends State<_SpotDetailSheetBody> {
   late final TextEditingController _reviewController;
   late final TextEditingController _photoUrlController;
   final TextEditingController _dishController = TextEditingController();
-  PendingPhoto? _pendingPhoto;
   late List<VisitDish> _dishes;
   String _dishVerdict = 'loved';
   bool _saving = false;
@@ -144,15 +133,9 @@ class _SpotDetailSheetBodyState extends State<_SpotDetailSheetBody> {
         : (place.lat != null && place.lng != null)
         ? 'https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}'
         : null;
-    final uri = ExternalUrlPolicy.validateExternalLaunchUrl(raw);
-    if (uri == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Invalid or unsafe Maps link.')),
-        );
-      }
-      return;
-    }
+    if (raw == null) return;
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return;
     final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!launched && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -171,65 +154,25 @@ class _SpotDetailSheetBodyState extends State<_SpotDetailSheetBody> {
   }
 
   Future<void> _saveVisit() async {
-    final rawPhoto = _photoUrlController.text.trim();
-    if (_visited &&
-        _pendingPhoto == null &&
-        rawPhoto.isNotEmpty &&
-        ExternalUrlPolicy.validateImageUrl(rawPhoto) == null) {
-      setState(() => _error = 'Photo URL must be a valid HTTPS link.');
-      return;
-    }
-
     setState(() {
       _saving = true;
       _error = null;
     });
-    final photoService = PhotoService(widget.api);
-    String? uploadedRef;
     try {
-      String? effectivePhoto = rawPhoto.isEmpty ? null : rawPhoto;
-      if (_visited && _pendingPhoto != null) {
-        final uploaded = await photoService.upload(
-          widget.shareCode,
-          _pendingPhoto!,
-          sessionToken: widget.sessionToken,
-        );
-        uploadedRef = uploaded.storageRef;
-        effectivePhoto = uploaded.storageRef;
-      }
-
       final visit = await widget.api.setPlaceVisit(
         shareCode: widget.shareCode,
         placeId: widget.place.id,
-        sessionToken: widget.sessionToken,
+        memberId: widget.activeMember.id,
         visited: _visited,
         rating: _rating,
         reviewNote: _reviewController.text,
         dishes: _dishes,
-        photoUrl: effectivePhoto,
+        photoUrl: _photoUrlController.text,
       );
       await HapticFeedback.lightImpact();
       if (!mounted) return;
       Navigator.of(context).pop(SpotDetailAction.visitSaved(visit));
-    } on UnauthorizedException catch (e) {
-      if (uploadedRef != null) {
-        await photoService.cleanupOrphan(
-          widget.shareCode,
-          uploadedRef,
-          sessionToken: widget.sessionToken,
-        );
-      }
-      widget.onUnauthorized?.call();
-      if (!mounted) return;
-      setState(() => _error = e.message);
     } on ApiException catch (e) {
-      if (uploadedRef != null) {
-        await photoService.cleanupOrphan(
-          widget.shareCode,
-          uploadedRef,
-          sessionToken: widget.sessionToken,
-        );
-      }
       if (!mounted) return;
       setState(() => _error = e.message);
     } finally {
@@ -581,11 +524,10 @@ class _SpotDetailSheetBodyState extends State<_SpotDetailSheetBody> {
                   ),
                   const SizedBox(height: 10),
                   PhotoUploadField(
+                    shareCode: widget.shareCode,
+                    memberId: widget.activeMember.id,
+                    api: widget.api,
                     controller: _photoUrlController,
-                    pendingPhoto: _pendingPhoto,
-                    onPendingPhotoChanged: (photo) =>
-                        setState(() => _pendingPhoto = photo),
-                    enabled: !_saving,
                     label: 'Visit photo (optional)',
                   ),
                 ],

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -11,32 +10,10 @@ import '../config/constants.dart';
 import '../models/workspace_models.dart';
 import '../theme/gowhere_theme.dart';
 import '../utils/diary_stats.dart';
-import '../utils/external_url_policy.dart';
 import 'editorial_ui.dart';
 import 'place_card.dart';
 
 const String _shareFooter = 'gowhere-six.vercel.app';
-const String _tempDirPrefix = 'gowhere_card_';
-
-Future<void> _pruneStaleTempShareDirs() async {
-  try {
-    final cutoff = DateTime.now().subtract(const Duration(minutes: 5));
-    await for (final entity in Directory.systemTemp.list()) {
-      if (entity is Directory &&
-          entity.path
-              .split(Platform.pathSeparator)
-              .last
-              .startsWith(_tempDirPrefix)) {
-        final stat = await entity.stat();
-        if (stat.modified.isBefore(cutoff)) {
-          await entity.delete(recursive: true);
-        }
-      }
-    }
-  } catch (_) {
-    // Non-fatal temp cleanup.
-  }
-}
 
 Future<void> showShareCardSheet({
   required BuildContext context,
@@ -59,13 +36,15 @@ Future<void> showShareCardSheet({
 enum _ShareCardVariant { winner, billOut }
 
 class ShareCardSheet extends StatefulWidget {
-  const ShareCardSheet.winner({super.key, required Place this.place})
-    : _variant = _ShareCardVariant.winner,
-      mode = null,
-      visitedCount = 0,
-      avgText = '',
-      wantToTryCount = 0,
-      topSpots = const [];
+  const ShareCardSheet.winner({
+    super.key,
+    required Place this.place,
+  })  : _variant = _ShareCardVariant.winner,
+        mode = null,
+        visitedCount = 0,
+        avgText = '',
+        wantToTryCount = 0,
+        topSpots = const [];
 
   const ShareCardSheet.billOut({
     super.key,
@@ -74,8 +53,8 @@ class ShareCardSheet extends StatefulWidget {
     required this.avgText,
     required this.wantToTryCount,
     required this.topSpots,
-  }) : _variant = _ShareCardVariant.billOut,
-       place = null;
+  })  : _variant = _ShareCardVariant.billOut,
+        place = null;
 
   final _ShareCardVariant _variant;
   final Place? place;
@@ -93,106 +72,38 @@ class _ShareCardSheetState extends State<ShareCardSheet> {
   final GlobalKey _boundaryKey = GlobalKey();
   bool _sharing = false;
   String? _error;
-  String? _savedPath;
 
   String get _shareText => switch (widget._variant) {
-    _ShareCardVariant.winner =>
-      "We're going to ${widget.place!.name}! Decided on GoWhere.",
-    _ShareCardVariant.billOut =>
-      'My ${widget.mode!.label.toLowerCase()} diary on GoWhere.',
-  };
-
-  Future<Uint8List> _renderPngBytes() async {
-    final boundary = _boundaryKey.currentContext?.findRenderObject();
-    if (boundary is! RenderRepaintBoundary) {
-      throw const FileSystemException('Could not capture card preview.');
-    }
-    final image = await boundary.toImage(pixelRatio: 3.0);
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-    if (bytes == null) {
-      throw const FileSystemException('Could not encode card image.');
-    }
-    return bytes.buffer.asUint8List();
-  }
+        _ShareCardVariant.winner =>
+          "We're going to ${widget.place!.name}! Decided on GoWhere.",
+        _ShareCardVariant.billOut =>
+          'My ${widget.mode!.label.toLowerCase()} diary on GoWhere.',
+      };
 
   Future<void> _share() async {
+    final boundary = _boundaryKey.currentContext?.findRenderObject();
+    if (boundary is! RenderRepaintBoundary) return;
     setState(() {
       _sharing = true;
       _error = null;
-      _savedPath = null;
     });
-
-    Directory? tempDir;
     try {
-      unawaited(_pruneStaleTempShareDirs());
-      final pngBytes = await _renderPngBytes();
-      tempDir = await Directory.systemTemp.createTemp(_tempDirPrefix);
-      final file = File(
-        '${tempDir.path}/gowhere_${DateTime.now().microsecondsSinceEpoch}.png',
-      );
-      await file.writeAsBytes(pngBytes, flush: true);
+      final image = await boundary.toImage(pixelRatio: 3.0);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      if (bytes == null) {
+        throw const FileSystemException('Could not encode card image.');
+      }
+      final file = File('${Directory.systemTemp.path}/gowhere_card.png');
+      await file.writeAsBytes(bytes.buffer.asUint8List(), flush: true);
       HapticFeedback.lightImpact();
-
-      final result = await SharePlus.instance.share(
+      await SharePlus.instance.share(
         ShareParams(files: [XFile(file.path)], text: _shareText),
       );
-      if (result.status == ShareResultStatus.dismissed &&
-          tempDir.existsSync()) {
-        await tempDir.delete(recursive: true);
-        tempDir = null;
-      }
-    } on FileSystemException {
-      if (mounted) {
-        setState(() => _error = 'Could not prepare image for sharing.');
-      }
-    } on PlatformException {
-      if (mounted) setState(() => _error = 'Could not open share sheet.');
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Could not share card right now.');
-    } finally {
-      if (tempDir != null) {
-        final dirToDelete = tempDir;
-        if (Platform.isAndroid) {
-          // Allow Android sharesheet FileProvider to finish reading before removal.
-          Future<void>.delayed(const Duration(seconds: 60), () {
-            if (dirToDelete.existsSync()) {
-              unawaited(dirToDelete.delete(recursive: true));
-            }
-          });
-        } else {
-          unawaited(dirToDelete.delete(recursive: true));
-        }
-      }
-      if (mounted) setState(() => _sharing = false);
-    }
-  }
-
-  Future<void> _savePngLinux() async {
-    setState(() {
-      _sharing = true;
-      _error = null;
-      _savedPath = null;
-    });
-    try {
-      final pngBytes = await _renderPngBytes();
-      final home = Platform.environment['HOME'];
-      if (home == null || home.isEmpty) {
-        throw const FileSystemException('Home directory unavailable.');
-      }
-      final picturesDir = Directory('$home/Pictures');
-      final targetDir = picturesDir.existsSync()
-          ? picturesDir
-          : Directory('$home/Downloads').existsSync()
-          ? Directory('$home/Downloads')
-          : Directory(home);
-      final fileName =
-          'gowhere_card_${DateTime.now().millisecondsSinceEpoch}.png';
-      final file = File('${targetDir.path}/$fileName');
-      await file.writeAsBytes(pngBytes, flush: true);
-      if (mounted) setState(() => _savedPath = file.path);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Could not save PNG image.');
+    } on FileSystemException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } on PlatformException catch (e) {
+      if (mounted) setState(() => _error = e.message ?? 'Could not share.');
     } finally {
       if (mounted) setState(() => _sharing = false);
     }
@@ -269,49 +180,21 @@ class _ShareCardSheetState extends State<ShareCardSheet> {
                   ),
                 ),
               ],
-              if (_savedPath != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  'Saved to $_savedPath',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: GoWhereColors.onSageTint,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
               const SizedBox(height: 16),
-              if (Platform.isLinux)
-                ElevatedButton.icon(
-                  onPressed: _sharing ? null : _savePngLinux,
-                  icon: _sharing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.download_rounded, size: 18),
-                  label: const Text('Save PNG'),
-                )
-              else
-                ElevatedButton.icon(
-                  onPressed: _sharing ? null : _share,
-                  icon: _sharing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.ios_share_rounded, size: 18),
-                  label: const Text('Share card'),
-                ),
+              ElevatedButton.icon(
+                onPressed: _sharing ? null : _share,
+                icon: _sharing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.ios_share_rounded, size: 18),
+                label: const Text('Share card'),
+              ),
             ],
           ),
         ),
@@ -390,7 +273,7 @@ class _WinnerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final safeImage = ExternalUrlPolicy.validateImageUrl(place.imageUrl);
+    final hasPhoto = place.imageUrl != null && place.imageUrl!.isNotEmpty;
 
     return _CardShell(
       child: Column(
@@ -400,11 +283,8 @@ class _WinnerCard extends StatelessWidget {
             children: [
               _MonoLabel('GOWHERE', color: GoWhereColors.primary),
               Spacer(),
-              Icon(
-                Icons.location_on_rounded,
-                size: 16,
-                color: GoWhereColors.primary,
-              ),
+              Icon(Icons.location_on_rounded,
+                  size: 16, color: GoWhereColors.primary),
             ],
           ),
           const SizedBox(height: 14),
@@ -414,16 +294,14 @@ class _WinnerCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             child: AspectRatio(
               aspectRatio: 4 / 3,
-              child: safeImage != null
+              child: hasPhoto
                   ? Image.network(
-                      safeImage.toString(),
+                      place.imageUrl!,
                       fit: BoxFit.cover,
                       cacheWidth: 900,
                       gaplessPlayback: true,
-                      errorBuilder: (_, _, _) => MonogramStamp(
-                        name: place.name,
-                        mode: place.boardMode,
-                      ),
+                      errorBuilder: (_, _, _) =>
+                          MonogramStamp(name: place.name, mode: place.boardMode),
                     )
                   : MonogramStamp(name: place.name, mode: place.boardMode),
             ),
@@ -440,10 +318,8 @@ class _WinnerCard extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: GoWhereColors.sand,
                   borderRadius: BorderRadius.circular(GoWhereRadii.pill),

@@ -3,9 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../config/constants.dart';
 import '../models/workspace_models.dart';
 import '../services/gowhere_api.dart';
-import '../services/photo_service.dart';
 import '../theme/gowhere_theme.dart';
-import '../utils/external_url_policy.dart';
 import '../utils/maps_parser.dart';
 import 'photo_upload_field.dart';
 
@@ -31,7 +29,6 @@ Future<PlaceFormResult?> showPlaceFormSheet({
   required BuildContext context,
   required String shareCode,
   required String memberId,
-  String? sessionToken,
   required BoardMode initialMode,
   required GoWhereApi api,
   Place? existingPlace,
@@ -40,7 +37,6 @@ Future<PlaceFormResult?> showPlaceFormSheet({
   String? initialName,
   String? initialMapsUrl,
   String? initialSourceUrl,
-  VoidCallback? onUnauthorized,
 }) {
   return showModalBottomSheet<PlaceFormResult>(
     context: context,
@@ -55,7 +51,6 @@ Future<PlaceFormResult?> showPlaceFormSheet({
     builder: (ctx) => _PlaceFormSheetBody(
       shareCode: shareCode,
       memberId: memberId,
-      sessionToken: sessionToken,
       initialMode: initialMode,
       api: api,
       existingPlace: existingPlace,
@@ -64,7 +59,6 @@ Future<PlaceFormResult?> showPlaceFormSheet({
       initialName: initialName,
       initialMapsUrl: initialMapsUrl,
       initialSourceUrl: initialSourceUrl,
-      onUnauthorized: onUnauthorized,
     ),
   );
 }
@@ -73,7 +67,6 @@ class _PlaceFormSheetBody extends StatefulWidget {
   const _PlaceFormSheetBody({
     required this.shareCode,
     required this.memberId,
-    this.sessionToken,
     required this.initialMode,
     required this.api,
     this.existingPlace,
@@ -82,12 +75,10 @@ class _PlaceFormSheetBody extends StatefulWidget {
     this.initialName,
     this.initialMapsUrl,
     this.initialSourceUrl,
-    this.onUnauthorized,
   });
 
   final String shareCode;
   final String memberId;
-  final String? sessionToken;
   final BoardMode initialMode;
   final GoWhereApi api;
   final Place? existingPlace;
@@ -96,7 +87,6 @@ class _PlaceFormSheetBody extends StatefulWidget {
   final String? initialName;
   final String? initialMapsUrl;
   final String? initialSourceUrl;
-  final VoidCallback? onUnauthorized;
 
   @override
   State<_PlaceFormSheetBody> createState() => _PlaceFormSheetBodyState();
@@ -107,12 +97,9 @@ class _PlaceFormSheetBodyState extends State<_PlaceFormSheetBody> {
   late final TextEditingController _costController;
   late final TextEditingController _customTagController;
   late final TextEditingController _mapsUrlController;
-  late final TextEditingController _sourceUrlController;
   late final TextEditingController _addressController;
   late final TextEditingController _imageUrlController;
   late final TextEditingController _notesController;
-
-  PendingPhoto? _pendingPhoto;
 
   late BoardMode _mode;
   late int _budgetTier;
@@ -153,9 +140,6 @@ class _PlaceFormSheetBodyState extends State<_PlaceFormSheetBody> {
     _mapsUrlController = TextEditingController(
       text: existing?.mapsUrl ?? widget.initialMapsUrl ?? '',
     );
-    _sourceUrlController = TextEditingController(
-      text: existing?.sourceUrl ?? widget.initialSourceUrl ?? '',
-    );
     _addressController = TextEditingController(text: existing?.address ?? '');
     _imageUrlController = TextEditingController(text: existing?.imageUrl ?? '');
     _notesController = TextEditingController(text: existing?.notes ?? '');
@@ -180,7 +164,6 @@ class _PlaceFormSheetBodyState extends State<_PlaceFormSheetBody> {
     _costController.dispose();
     _customTagController.dispose();
     _mapsUrlController.dispose();
-    _sourceUrlController.dispose();
     _addressController.dispose();
     _imageUrlController.dispose();
     _notesController.dispose();
@@ -253,57 +236,25 @@ class _PlaceFormSheetBodyState extends State<_PlaceFormSheetBody> {
       estCost = parsed;
     }
 
-    final rawMaps = _mapsUrlController.text.trim();
-    if (rawMaps.isNotEmpty && ExternalUrlPolicy.validateMapsUrl(rawMaps) == null) {
-      setState(() => _error = 'Maps URL must be a valid HTTPS Google Maps link.');
-      return;
-    }
-    final rawSource = _sourceUrlController.text.trim();
-    if (rawSource.isNotEmpty &&
-        ExternalUrlPolicy.validateExternalLaunchUrl(rawSource) == null) {
-      setState(() => _error = 'Source URL must be a valid HTTPS link.');
-      return;
-    }
-    final rawImage = _imageUrlController.text.trim();
-    if (_pendingPhoto == null &&
-        rawImage.isNotEmpty &&
-        ExternalUrlPolicy.validateImageUrl(rawImage) == null) {
-      setState(() => _error = 'Photo URL must be a valid HTTPS link.');
-      return;
-    }
-
     setState(() {
       _saving = true;
       _error = null;
     });
 
-    final photoService = PhotoService(widget.api);
-    String? uploadedRef;
     try {
-      String? effectiveImageUrl = rawImage.isEmpty ? null : rawImage;
-      if (_pendingPhoto != null) {
-        final uploaded = await photoService.upload(
-          widget.shareCode,
-          _pendingPhoto!,
-          sessionToken: widget.sessionToken,
-        );
-        uploadedRef = uploaded.storageRef;
-        effectiveImageUrl = uploaded.storageRef;
-      }
-
       if (_isEditing) {
         final updated = await widget.api.updatePlace(
           shareCode: widget.shareCode,
           placeId: widget.existingPlace!.id,
-          sessionToken: widget.sessionToken,
+          memberId: widget.memberId,
           boardMode: _mode,
           name: name,
           budgetTier: _budgetTier,
           estCostPhp: estCost,
           tags: _tags,
-          imageUrl: effectiveImageUrl,
-          mapsUrl: rawMaps,
-          sourceUrl: rawSource,
+          imageUrl: _imageUrlController.text,
+          mapsUrl: _mapsUrlController.text,
+          sourceUrl: widget.existingPlace!.sourceUrl,
           notes: _notesController.text,
           address: _addressController.text,
           lat: _lat,
@@ -314,15 +265,15 @@ class _PlaceFormSheetBodyState extends State<_PlaceFormSheetBody> {
       } else {
         final created = await widget.api.createPlace(
           shareCode: widget.shareCode,
-          sessionToken: widget.sessionToken,
+          addedBy: widget.memberId,
           boardMode: _mode,
           name: name,
           budgetTier: _budgetTier,
           estCostPhp: estCost,
           tags: _tags,
-          imageUrl: effectiveImageUrl,
-          mapsUrl: rawMaps,
-          sourceUrl: rawSource,
+          imageUrl: _imageUrlController.text,
+          mapsUrl: _mapsUrlController.text,
+          sourceUrl: widget.initialSourceUrl,
           notes: _notesController.text,
           address: _addressController.text,
           lat: _lat,
@@ -339,25 +290,7 @@ class _PlaceFormSheetBodyState extends State<_PlaceFormSheetBody> {
           ),
         );
       }
-    } on UnauthorizedException catch (e) {
-      if (uploadedRef != null) {
-        await photoService.cleanupOrphan(
-          widget.shareCode,
-          uploadedRef,
-          sessionToken: widget.sessionToken,
-        );
-      }
-      widget.onUnauthorized?.call();
-      if (!mounted) return;
-      setState(() => _error = e.message);
     } on ApiException catch (e) {
-      if (uploadedRef != null) {
-        await photoService.cleanupOrphan(
-          widget.shareCode,
-          uploadedRef,
-          sessionToken: widget.sessionToken,
-        );
-      }
       if (!mounted) return;
       setState(() => _error = e.message);
     } finally {
@@ -376,17 +309,10 @@ class _PlaceFormSheetBodyState extends State<_PlaceFormSheetBody> {
       final deletedId = await widget.api.deletePlace(
         shareCode: widget.shareCode,
         placeId: existing.id,
-        sessionToken: widget.sessionToken,
+        memberId: widget.memberId,
       );
       if (!mounted) return;
       Navigator.of(context).pop(PlaceFormResult.deleted(deletedId));
-    } on UnauthorizedException catch (e) {
-      widget.onUnauthorized?.call();
-      if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _confirmingDelete = false;
-      });
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -630,14 +556,6 @@ class _PlaceFormSheetBodyState extends State<_PlaceFormSheetBody> {
                 ),
               ],
               const SizedBox(height: 14),
-              Text('Source URL (optional)', style: textTheme.titleMedium),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _sourceUrlController,
-                keyboardType: TextInputType.url,
-                decoration: _decoration('https:// TikTok, IG, or article link'),
-              ),
-              const SizedBox(height: 14),
               Text('Address', style: textTheme.titleMedium),
               const SizedBox(height: 6),
               TextField(
@@ -646,11 +564,10 @@ class _PlaceFormSheetBodyState extends State<_PlaceFormSheetBody> {
               ),
               const SizedBox(height: 14),
               PhotoUploadField(
+                shareCode: widget.shareCode,
+                memberId: widget.memberId,
+                api: widget.api,
                 controller: _imageUrlController,
-                pendingPhoto: _pendingPhoto,
-                onPendingPhotoChanged: (photo) =>
-                    setState(() => _pendingPhoto = photo),
-                enabled: !_saving,
                 label: 'Photo',
               ),
               const SizedBox(height: 14),

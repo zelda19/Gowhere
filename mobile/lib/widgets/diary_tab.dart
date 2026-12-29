@@ -4,7 +4,7 @@ import '../config/constants.dart';
 import '../models/workspace_models.dart';
 import '../theme/gowhere_theme.dart';
 import '../utils/diary_stats.dart';
-import '../utils/external_url_policy.dart';
+import 'crow_mascot.dart';
 import 'editorial_ui.dart';
 import 'share_card_sheet.dart';
 
@@ -150,11 +150,7 @@ class _DiaryTabState extends State<DiaryTab> {
                   padding: const EdgeInsets.all(24),
                   child: Column(
                     children: [
-                      const Icon(
-                        Icons.receipt_long_outlined,
-                        size: 36,
-                        color: GoWhereColors.muted,
-                      ),
+                      const CrowMascot(size: 112, mood: CrowMood.sleepy),
                       const SizedBox(height: 8),
                       Text(
                         _everyone
@@ -530,8 +526,7 @@ class _MiniPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final safeUri = ExternalUrlPolicy.validateImageUrl(url);
-    if (safeUri == null) {
+    if (url == null || url!.isEmpty) {
       return ColoredBox(
         color: GoWhereColors.sand,
         child: Center(
@@ -546,7 +541,7 @@ class _MiniPhoto extends StatelessWidget {
       );
     }
     return Image.network(
-      safeUri.toString(),
+      url!,
       fit: BoxFit.cover,
       cacheWidth: 240,
       gaplessPlayback: true,

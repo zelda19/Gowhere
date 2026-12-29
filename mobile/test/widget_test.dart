@@ -5,29 +5,20 @@ import 'package:gowhere_mobile/main.dart';
 import 'package:gowhere_mobile/models/workspace_models.dart';
 import 'package:gowhere_mobile/services/gowhere_api.dart';
 import 'package:gowhere_mobile/services/local_store.dart';
-import 'package:gowhere_mobile/services/member_session_store.dart';
 import 'package:material_ui/material_ui.dart' show Size, TextField;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class _InMemorySecureStorage implements SecureKeyValueStore {
-  final Map<String, String> _values = {};
-
-  @override
-  Future<String?> read(String key) async => _values[key];
-
-  @override
-  Future<void> write(String key, String value) async => _values[key] = value;
-
-  @override
-  Future<void> delete(String key) async => _values.remove(key);
-}
-
 void main() {
   testWidgets('GoWhereApp switches between create and join board tabs', (
     tester,
   ) async {
+    tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(
+      tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+    );
     await tester.binding.setSurfaceSize(const Size(360, 780));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     SharedPreferences.setMockInitialValues({});
@@ -53,6 +44,11 @@ void main() {
   testWidgets('A narrow recent board supports dish search and visit editing', (
     tester,
   ) async {
+    tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(
+      tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+    );
     await tester.binding.setSurfaceSize(const Size(360, 780));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     SharedPreferences.setMockInitialValues({});
@@ -109,16 +105,10 @@ void main() {
       votes: [],
     );
 
-    final store = LocalStore(
-      sessionStore: MemberSessionStore(secureStorage: _InMemorySecureStorage()),
-    );
+    final store = LocalStore();
     await store.writeSession(
       code,
-      const StoredMemberSession(
-        workspaceId: 'w1',
-        memberId: 'm1',
-        sessionToken: 'test-session-token-1234567890',
-      ),
+      const StoredMemberSession(workspaceId: 'w1', memberId: 'm1'),
     );
     await store.upsertRecentBoard(
       const RecentBoard(

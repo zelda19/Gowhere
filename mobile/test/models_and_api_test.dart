@@ -205,13 +205,13 @@ void main() {
       });
 
       final api = GoWhereApi(client: mockClient, baseUrl: 'https://example.test');
-      final joined = await api.joinWorkspace(
+      final member = await api.joinWorkspace(
         shareCode: 'abc12345678',
         displayName: 'Kai',
       );
       expect(sentBody, {'displayName': 'Kai'});
       expect(sentBody!.containsKey('display_name'), isFalse);
-      expect(joined.member.displayName, 'Kai');
+      expect(member.displayName, 'Kai');
     });
 
     test('joinWorkspace throws ApiException on 409 duplicate member', () async {

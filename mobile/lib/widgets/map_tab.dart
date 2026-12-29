@@ -7,7 +7,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config/constants.dart';
 import '../models/workspace_models.dart';
 import '../theme/gowhere_theme.dart';
-import '../utils/external_url_policy.dart';
 import '../utils/haversine.dart';
 
 import 'place_card.dart';
@@ -109,11 +108,8 @@ class _MapTabState extends State<MapTab> {
     final urlString = (place.mapsUrl != null && place.mapsUrl!.isNotEmpty)
         ? place.mapsUrl!
         : 'https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}';
-    final uri = ExternalUrlPolicy.validateExternalLaunchUrl(urlString);
-    if (uri == null) {
-      _showSnack('Invalid or unsafe Maps link.');
-      return;
-    }
+    final uri = Uri.tryParse(urlString);
+    if (uri == null) return;
     final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!launched && mounted) {
       _showSnack('Could not open Maps link.');

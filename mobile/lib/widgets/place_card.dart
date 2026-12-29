@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../config/constants.dart';
 import '../models/workspace_models.dart';
 import '../theme/gowhere_theme.dart';
-import '../utils/external_url_policy.dart';
 import 'editorial_ui.dart';
 import 'member_picker_sheet.dart';
 
@@ -177,15 +176,15 @@ class SpotThumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fallback = MonogramStamp(name: place.name, mode: place.boardMode);
-    final safeUri = ExternalUrlPolicy.validateImageUrl(place.imageUrl);
+    final url = place.imageUrl;
     return ClipRRect(
       borderRadius: BorderRadius.circular(GoWhereRadii.thumb),
       child: SizedBox.square(
         dimension: size,
-        child: safeUri == null
+        child: url == null || url.isEmpty
             ? fallback
             : Image.network(
-                safeUri.toString(),
+                url,
                 fit: BoxFit.cover,
                 cacheWidth: 240,
                 gaplessPlayback: true,

@@ -19,7 +19,6 @@ class OutingPollAction {
 Future<OutingPollAction?> showOutingPollSheet({
   required BuildContext context,
   required String shareCode,
-  String? sessionToken,
   required BoardMode mode,
   required Member activeMember,
   required List<Member> members,
@@ -32,11 +31,6 @@ Future<OutingPollAction?> showOutingPollSheet({
   required ValueChanged<Rsvp> onRsvpChanged,
   required void Function(String outingId, String placeId, String memberId, Vote? vote)
       onVoteChanged,
-  Future<({Vote? vote, String? error, bool unauthorized})> Function(
-    Outing outing,
-    String placeId,
-    String? voteType,
-  )? onSetVote,
 }) {
   return showModalBottomSheet<OutingPollAction>(
     context: context,
@@ -50,7 +44,6 @@ Future<OutingPollAction?> showOutingPollSheet({
     ),
     builder: (ctx) => _OutingPollSheetBody(
       shareCode: shareCode,
-      sessionToken: sessionToken,
       mode: mode,
       activeMember: activeMember,
       members: members,
@@ -62,7 +55,6 @@ Future<OutingPollAction?> showOutingPollSheet({
       onOutingChanged: onOutingChanged,
       onRsvpChanged: onRsvpChanged,
       onVoteChanged: onVoteChanged,
-      onSetVote: onSetVote,
     ),
   );
 }
@@ -70,7 +62,6 @@ Future<OutingPollAction?> showOutingPollSheet({
 class _OutingPollSheetBody extends StatefulWidget {
   const _OutingPollSheetBody({
     required this.shareCode,
-    this.sessionToken,
     required this.mode,
     required this.activeMember,
     required this.members,
@@ -82,11 +73,9 @@ class _OutingPollSheetBody extends StatefulWidget {
     required this.onOutingChanged,
     required this.onRsvpChanged,
     required this.onVoteChanged,
-    this.onSetVote,
   });
 
   final String shareCode;
-  final String? sessionToken;
   final BoardMode mode;
   final Member activeMember;
   final List<Member> members;
@@ -99,11 +88,6 @@ class _OutingPollSheetBody extends StatefulWidget {
   final ValueChanged<Rsvp> onRsvpChanged;
   final void Function(String outingId, String placeId, String memberId, Vote? vote)
       onVoteChanged;
-  final Future<({Vote? vote, String? error, bool unauthorized})> Function(
-    Outing outing,
-    String placeId,
-    String? voteType,
-  )? onSetVote;
 
   @override
   State<_OutingPollSheetBody> createState() => _OutingPollSheetBodyState();
@@ -186,7 +170,7 @@ class _OutingPollSheetBodyState extends State<_OutingPollSheetBody> {
     try {
       final created = await widget.api.createOuting(
         shareCode: widget.shareCode,
-        sessionToken: widget.sessionToken,
+        memberId: widget.activeMember.id,
         title: title,
         boardMode: widget.mode,
         maxVotesPerMember: _maxVotes,
@@ -221,7 +205,7 @@ class _OutingPollSheetBodyState extends State<_OutingPollSheetBody> {
       final saved = await widget.api.upsertRsvp(
         shareCode: widget.shareCode,
         outingId: outing.id,
-        sessionToken: widget.sessionToken,
+        memberId: widget.activeMember.id,
         status: _rsvpStatus,
         maxBudgetTier: _rsvpBudgetTier,
         dietaryNote: _dietaryController.text,
@@ -274,38 +258,17 @@ class _OutingPollSheetBodyState extends State<_OutingPollSheetBody> {
     setState(() {
       _pendingVotePlaceIds.add(placeId);
       _error = null;
-      _votes = [
-        ..._votes.where(
-          (v) => !(v.outingId == outing.id &&
-              v.placeId == placeId &&
-              v.memberId == widget.activeMember.id),
-        ),
-        ?optimisticVote,
-      ];
+      _votes = _votes
+          .where(
+            (v) => !(v.outingId == outing.id &&
+                v.placeId == placeId &&
+                v.memberId == widget.activeMember.id),
+          )
+          .toList();
+      if (optimisticVote != null) {
+        _votes.add(optimisticVote);
+      }
     });
-
-    if (widget.onSetVote != null) {
-      final result = await widget.onSetVote!(outing, placeId, nextType);
-      if (!mounted) return;
-      setState(() {
-        _pendingVotePlaceIds.remove(placeId);
-        if (result.error != null) {
-          _votes = previousVotes;
-          _error = result.error;
-        } else {
-          _votes = [
-            ..._votes.where(
-              (v) => !(v.outingId == outing.id &&
-                  v.placeId == placeId &&
-                  v.memberId == widget.activeMember.id),
-            ),
-            ?result.vote,
-          ];
-        }
-      });
-      return;
-    }
-
     widget.onVoteChanged(
       outing.id,
       placeId,
@@ -317,20 +280,22 @@ class _OutingPollSheetBodyState extends State<_OutingPollSheetBody> {
       final vote = await widget.api.setVote(
         shareCode: widget.shareCode,
         outingId: outing.id,
-        sessionToken: widget.sessionToken,
+        memberId: widget.activeMember.id,
         placeId: placeId,
         voteType: nextType,
       );
       if (!mounted) return;
       setState(() {
-        _votes = [
-          ..._votes.where(
-            (v) => !(v.outingId == outing.id &&
-                v.placeId == placeId &&
-                v.memberId == widget.activeMember.id),
-          ),
-          ?vote,
-        ];
+        _votes = _votes
+            .where(
+              (v) => !(v.outingId == outing.id &&
+                  v.placeId == placeId &&
+                  v.memberId == widget.activeMember.id),
+            )
+            .toList();
+        if (vote != null) {
+          _votes.add(vote);
+        }
         _pendingVotePlaceIds.remove(placeId);
       });
       widget.onVoteChanged(
@@ -381,7 +346,7 @@ class _OutingPollSheetBodyState extends State<_OutingPollSheetBody> {
       final updated = await widget.api.updateOuting(
         shareCode: widget.shareCode,
         outingId: outing.id,
-        sessionToken: widget.sessionToken,
+        memberId: widget.activeMember.id,
         status: status,
         winnerPlaceId: winnerPlaceId,
         includeWinnerPlaceId: includeWinner,
@@ -801,7 +766,6 @@ class _OutingPollSheetBodyState extends State<_OutingPollSheetBody> {
                     : () => showSwipeVoteSheet(
                           context: context,
                           shareCode: widget.shareCode,
-                          sessionToken: widget.sessionToken,
                           outing: outing,
                           activeMember: widget.activeMember,
                           places: widget.places,

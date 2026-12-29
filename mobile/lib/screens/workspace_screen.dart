@@ -6,11 +6,12 @@ import '../config/app_env.dart';
 import '../models/workspace_models.dart';
 import '../services/gowhere_api.dart';
 import '../services/local_store.dart';
-import '../services/workspace_controller.dart';
+import '../services/realtime_sync.dart';
 import '../theme/gowhere_theme.dart';
 import '../utils/outing_logic.dart';
 import '../utils/place_filters.dart';
 import '../utils/share_intent.dart';
+import '../widgets/crow_mascot.dart';
 import '../widgets/diary_tab.dart';
 import '../widgets/editorial_ui.dart';
 import '../widgets/filter_bar.dart';
@@ -31,14 +32,12 @@ class WorkspaceScreen extends StatefulWidget {
     required this.api,
     required this.localStore,
     this.initialSharedSpot,
-    this.initialRecoveryCode,
   });
 
   final String shareCode;
   final GoWhereApi api;
   final LocalStore localStore;
   final SharedSpotDraft? initialSharedSpot;
-  final String? initialRecoveryCode;
 
   @override
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
@@ -46,90 +45,184 @@ class WorkspaceScreen extends StatefulWidget {
 
 class _WorkspaceScreenState extends State<WorkspaceScreen> {
   final TextEditingController _searchController = TextEditingController();
-  late final WorkspaceController _controller;
 
+  WorkspacePayload? _payload;
+  Member? _activeMember;
   BoardMode _mode = BoardMode.eat;
   int _tabIndex = 0;
   bool _mapMounted = false;
   PlaceFilterState _filters = const PlaceFilterState();
+  bool _loading = true;
+  String? _error;
+  WorkspaceRealtimeSync? _realtimeSync;
+  final Set<String> _pendingVotePlaceIds = {};
   bool _handledSharedSpot = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = WorkspaceController(
+    _realtimeSync = WorkspaceRealtimeSync(
       shareCode: widget.shareCode,
-      api: widget.api,
-      localStore: widget.localStore,
+      onWorkspaceUpdated: () {
+        if (!mounted) return;
+        _loadWorkspace(promptIfMissing: false, silent: true);
+      },
     );
-    if (widget.initialRecoveryCode != null &&
-        widget.initialRecoveryCode!.isNotEmpty) {
-      _controller.setPendingRecoveryCode(widget.initialRecoveryCode);
-    }
-    _controller.addListener(_onControllerChanged);
     _loadWorkspace(promptIfMissing: true);
-  }
-
-  void _onControllerChanged() {
-    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    _controller.removeListener(_onControllerChanged);
-    _controller.dispose();
+    _realtimeSync?.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadWorkspace({bool promptIfMissing = false}) async {
-    final result = await _controller.refresh(promptIfMissing: promptIfMissing);
-    if (!mounted) return;
-    if (result.errorMessage != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(result.errorMessage!)));
-    }
-    if (_controller.activeMember != null) {
-      _maybeOpenSharedSpotForm();
-    } else if (result.shouldPromptMember) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _openMemberPicker(canClose: false);
+  Future<void> _loadWorkspace({
+    bool promptIfMissing = false,
+    bool silent = false,
+  }) async {
+    if (!silent && _payload == null) {
+      final cached = await widget.localStore.readCachedWorkspace(
+        widget.shareCode,
+      );
+      final session = await widget.localStore.readSession(widget.shareCode);
+      if (cached != null && mounted) {
+        Member? restored;
+        if (session != null) {
+          for (final m in cached.members) {
+            if (m.id == session.memberId) {
+              restored = m;
+              break;
+            }
+          }
+        }
+        setState(() {
+          _payload = cached;
+          _activeMember = restored ?? _activeMember;
+          _loading = false;
+          _error = null;
+        });
+      } else if (mounted) {
+        setState(() {
+          _loading = true;
+          _error = null;
+        });
+      }
+    } else if (!silent) {
+      setState(() {
+        _error = null;
       });
+    }
+
+    try {
+      final payload = await widget.api.fetchWorkspace(widget.shareCode);
+      final session = await widget.localStore.readSession(widget.shareCode);
+      Member? restored;
+      if (session != null) {
+        for (final m in payload.members) {
+          if (m.id == session.memberId) {
+            restored = m;
+            break;
+          }
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _payload = payload;
+        _activeMember = restored ?? _activeMember;
+        _loading = false;
+      });
+
+      widget.localStore.writeCachedWorkspace(widget.shareCode, payload);
+      _realtimeSync?.start();
+
+      if (_activeMember != null) {
+        await _persistMember(payload.workspace, _activeMember!);
+        _maybeOpenSharedSpotForm();
+      } else if (promptIfMissing) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openMemberPicker(canClose: false);
+        });
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (!silent) {
+        if (_payload != null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(e.message)));
+        }
+        setState(() {
+          _error = e.message;
+          _loading = false;
+        });
+      }
     }
   }
 
+  void _updateCacheSilently(WorkspacePayload payload) {
+    widget.localStore.writeCachedWorkspace(widget.shareCode, payload);
+  }
+
+  Future<void> _persistMember(Workspace workspace, Member member) async {
+    await widget.localStore.writeSession(
+      workspace.shareCode,
+      StoredMemberSession(workspaceId: workspace.id, memberId: member.id),
+    );
+    await widget.localStore.upsertRecentBoard(
+      RecentBoard(
+        shareCode: workspace.shareCode,
+        name: workspace.name,
+        memberName: member.displayName,
+        visitedAt: DateTime.now().toIso8601String(),
+      ),
+    );
+  }
+
   Future<Member?> _openMemberPicker({required bool canClose}) async {
-    final payload = _controller.payload;
+    final payload = _payload;
     if (payload == null) return null;
 
-    final authResult = await showMemberPickerSheet(
+    final picked = await showMemberPickerSheet(
       context: context,
       shareCode: widget.shareCode,
       members: payload.members,
       api: widget.api,
-      activeMember: _controller.activeMember,
+      activeMember: _activeMember,
       canClose: canClose,
     );
 
     if (!mounted) return null;
-    if (authResult == null) {
-      if (!canClose) Navigator.of(context).pop();
+    if (picked == null) {
+      if (!canClose) {
+        Navigator.of(context).pop();
+      }
       return null;
     }
 
-    await _controller.setAuthenticatedMember(
-      member: authResult.member,
-      sessionToken: authResult.sessionToken,
-      recoveryCode: authResult.recoveryCode,
-    );
-    _maybeOpenSharedSpotForm();
-    return authResult.member;
+    final exists = payload.members.any((m) => m.id == picked.id);
+    setState(() {
+      _activeMember = picked;
+      if (!exists) {
+        _payload = WorkspacePayload(
+          workspace: payload.workspace,
+          members: [...payload.members, picked],
+          places: payload.places,
+          placeVisits: payload.placeVisits,
+          outings: payload.outings,
+          rsvps: payload.rsvps,
+          votes: payload.votes,
+        );
+      }
+    });
+
+    await _persistMember(payload.workspace, picked);
+    return picked;
   }
 
   Future<Member?> _ensureActiveMember() async {
-    if (_controller.activeMember != null && _controller.sessionToken != null) {
-      return _controller.activeMember;
-    }
+    if (_activeMember != null) return _activeMember;
     return _openMemberPicker(canClose: true);
   }
 
@@ -149,83 +242,174 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
-  Future<void> _handleRotateRecoveryCode() async {
-    final member = await _ensureActiveMember();
-    if (member == null || !mounted) return;
-    try {
-      await _controller.rotateRecoveryCode();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('New recovery code issued. Save it below.'),
-        ),
-      );
-    } on UnauthorizedException catch (e) {
-      await _controller.handleUnauthorized();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
-      await _openMemberPicker(canClose: true);
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
-    }
-  }
-
-  Future<void> _handleForgetBoard() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Forget this board?'),
-        content: const Text(
-          'Removes your saved session, cached spots, and recent entry from this device.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(foregroundColor: GoWhereColors.error),
-            child: const Text('Forget'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    await _controller.forgetBoard();
-    if (!mounted) return;
-    Navigator.of(context).pop();
-  }
-
   void _applyPlaceFormResult(PlaceFormResult result) {
+    final payload = _payload;
+    if (payload == null) return;
+
     if (result.deletedPlaceId != null) {
-      _controller.applyPlaceDeleted(result.deletedPlaceId!);
+      final deletedId = result.deletedPlaceId!;
+      final nextPayload = WorkspacePayload(
+        workspace: payload.workspace,
+        members: payload.members,
+        places: payload.places.where((p) => p.id != deletedId).toList(),
+        placeVisits: payload.placeVisits
+            .where((v) => v.placeId != deletedId)
+            .toList(),
+        outings: payload.outings,
+        rsvps: payload.rsvps,
+        votes: payload.votes.where((v) => v.placeId != deletedId).toList(),
+      );
+      setState(() => _payload = nextPayload);
+      _updateCacheSilently(nextPayload);
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Spot deleted.')));
       return;
     }
+
     final savedPlace = result.place;
     if (savedPlace == null) return;
-    setState(() => _mode = savedPlace.boardMode);
-    _controller.applyPlaceSaved(savedPlace, visit: result.visit);
+
+    final nextPlaces = [
+      savedPlace,
+      ...payload.places.where((p) => p.id != savedPlace.id),
+    ];
+    var nextVisits = payload.placeVisits;
+    if (result.visit != null) {
+      final visit = result.visit!;
+      nextVisits = [
+        visit,
+        ...payload.placeVisits.where(
+          (v) => !(v.placeId == visit.placeId && v.memberId == visit.memberId),
+        ),
+      ];
+    }
+
+    final nextPayload = WorkspacePayload(
+      workspace: payload.workspace,
+      members: payload.members,
+      places: nextPlaces,
+      placeVisits: nextVisits,
+      outings: payload.outings,
+      rsvps: payload.rsvps,
+      votes: payload.votes,
+    );
+    setState(() {
+      _mode = savedPlace.boardMode;
+      _payload = nextPayload;
+    });
+    _updateCacheSilently(nextPayload);
+
     if (result.warning != null && result.warning!.isNotEmpty) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(result.warning!)));
     }
   }
 
+  void _applyVisitUpdate(String placeId, String memberId, PlaceVisit? visit) {
+    final payload = _payload;
+    if (payload == null) return;
+
+    final remaining = payload.placeVisits
+        .where((v) => !(v.placeId == placeId && v.memberId == memberId))
+        .toList();
+    if (visit != null) {
+      remaining.add(visit);
+    }
+
+    final nextPayload = WorkspacePayload(
+      workspace: payload.workspace,
+      members: payload.members,
+      places: payload.places,
+      placeVisits: remaining,
+      outings: payload.outings,
+      rsvps: payload.rsvps,
+      votes: payload.votes,
+    );
+    setState(() => _payload = nextPayload);
+    _updateCacheSilently(nextPayload);
+  }
+
+  void _applyOutingUpdate(Outing outing) {
+    final payload = _payload;
+    if (payload == null) return;
+
+    final nextPayload = WorkspacePayload(
+      workspace: payload.workspace,
+      members: payload.members,
+      places: payload.places,
+      placeVisits: payload.placeVisits,
+      outings: [outing, ...payload.outings.where((o) => o.id != outing.id)],
+      rsvps: payload.rsvps,
+      votes: payload.votes,
+    );
+    setState(() => _payload = nextPayload);
+    _updateCacheSilently(nextPayload);
+  }
+
+  void _applyRsvpUpdate(Rsvp rsvp) {
+    final payload = _payload;
+    if (payload == null) return;
+
+    final nextPayload = WorkspacePayload(
+      workspace: payload.workspace,
+      members: payload.members,
+      places: payload.places,
+      placeVisits: payload.placeVisits,
+      outings: payload.outings,
+      rsvps: [
+        rsvp,
+        ...payload.rsvps.where(
+          (r) => !(r.outingId == rsvp.outingId && r.memberId == rsvp.memberId),
+        ),
+      ],
+      votes: payload.votes,
+    );
+    setState(() => _payload = nextPayload);
+    _updateCacheSilently(nextPayload);
+  }
+
+  void _applyVoteUpdate(
+    String outingId,
+    String placeId,
+    String memberId,
+    Vote? vote,
+  ) {
+    final payload = _payload;
+    if (payload == null) return;
+
+    final remaining = payload.votes
+        .where(
+          (v) =>
+              !(v.outingId == outingId &&
+                  v.placeId == placeId &&
+                  v.memberId == memberId),
+        )
+        .toList();
+    if (vote != null) {
+      remaining.add(vote);
+    }
+
+    final nextPayload = WorkspacePayload(
+      workspace: payload.workspace,
+      members: payload.members,
+      places: payload.places,
+      placeVisits: payload.placeVisits,
+      outings: payload.outings,
+      rsvps: payload.rsvps,
+      votes: remaining,
+    );
+    setState(() => _payload = nextPayload);
+    _updateCacheSilently(nextPayload);
+  }
+
   Future<void> _openOutingPoll(Outing? outing) async {
     final member = await _ensureActiveMember();
-    final payload = _controller.payload;
+    final payload = _payload;
     if (member == null || payload == null || !mounted) return;
 
     final action = await showOutingPollSheet(
       context: context,
       shareCode: widget.shareCode,
-      sessionToken: _controller.sessionToken,
       mode: _mode,
       activeMember: member,
       members: payload.members,
@@ -234,14 +418,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       rsvps: payload.rsvps,
       votes: payload.votes,
       api: widget.api,
-      onOutingChanged: _controller.applyOutingUpdate,
-      onRsvpChanged: _controller.applyRsvpUpdate,
-      onVoteChanged: _controller.applyConfirmedVote,
-      onSetVote: (activeOuting, placeId, voteType) => _controller.setVote(
-        outing: activeOuting,
-        placeId: placeId,
-        voteType: voteType,
-      ),
+      onOutingChanged: _applyOutingUpdate,
+      onRsvpChanged: _applyRsvpUpdate,
+      onVoteChanged: _applyVoteUpdate,
     );
 
     if (action?.logVisitPlace != null && mounted) {
@@ -254,21 +433,55 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     Place place,
     bool isUpvotedByMe,
   ) async {
-    final member = await _ensureActiveMember();
-    if (member == null || !mounted) return;
-
-    final result = await _controller.setVote(
-      outing: outing,
-      placeId: place.id,
-      voteType: isUpvotedByMe ? null : 'up',
-    );
-    if (!mounted) return;
-    if (result.error != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(result.error!)));
+    if (_pendingVotePlaceIds.contains(place.id) || outing.status != 'open') {
+      return;
     }
-    if (result.unauthorized) {
-      await _openMemberPicker(canClose: true);
+    final member = await _ensureActiveMember();
+    final payload = _payload;
+    if (member == null || payload == null || !mounted) return;
+
+    Vote? previousVote;
+    for (final v in payload.votes) {
+      if (v.outingId == outing.id &&
+          v.placeId == place.id &&
+          v.memberId == member.id) {
+        previousVote = v;
+        break;
+      }
+    }
+
+    final nextType = isUpvotedByMe ? null : 'up';
+    final optimisticVote = nextType == null
+        ? null
+        : Vote(
+            outingId: outing.id,
+            placeId: place.id,
+            memberId: member.id,
+            voteType: nextType,
+            createdAt: DateTime.now().toIso8601String(),
+          );
+
+    HapticFeedback.selectionClick();
+    _pendingVotePlaceIds.add(place.id);
+    _applyVoteUpdate(outing.id, place.id, member.id, optimisticVote);
+
+    try {
+      final vote = await widget.api.setVote(
+        shareCode: widget.shareCode,
+        outingId: outing.id,
+        memberId: member.id,
+        placeId: place.id,
+        voteType: nextType,
+      );
+      if (!mounted) return;
+      _applyVoteUpdate(outing.id, place.id, member.id, vote);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _applyVoteUpdate(outing.id, place.id, member.id, previousVote);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      _pendingVotePlaceIds.remove(place.id);
     }
   }
 
@@ -301,7 +514,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       context: context,
       shareCode: widget.shareCode,
       memberId: member.id,
-      sessionToken: _controller.sessionToken,
       initialMode: existingPlace?.boardMode ?? _mode,
       api: widget.api,
       existingPlace: existingPlace,
@@ -310,7 +522,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       initialName: initialName,
       initialMapsUrl: initialMapsUrl,
       initialSourceUrl: initialSourceUrl,
-      onUnauthorized: () => _controller.handleUnauthorized(),
     );
 
     if (result == null || !mounted) return;
@@ -319,27 +530,27 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Future<void> _openSpotDetail(Place place) async {
     final member = await _ensureActiveMember();
-    final payload = _controller.payload;
+    final payload = _payload;
     if (member == null || payload == null || !mounted) return;
 
     final visitsForPlace = payload.placeVisits
         .where((v) => v.placeId == place.id)
         .toList();
-    final outing = activeOutingForMode(payload.outings, place.boardMode);
 
+    final outing = activeOutingForMode(payload.outings, place.boardMode);
     SpotVoteState? voteState() {
-      final current = _controller.payload;
+      final current = _payload;
       if (current == null || outing == null) return null;
       final active = activeOutingForMode(current.outings, place.boardMode);
       if (active?.id != outing.id || active?.status != 'open') return null;
       final votes = current.votes.where(
-        (v) =>
-            v.outingId == outing.id &&
-            v.placeId == place.id &&
-            v.voteType == 'up',
+        (vote) =>
+            vote.outingId == outing.id &&
+            vote.placeId == place.id &&
+            vote.voteType == 'up',
       );
       return (
-        upvoted: votes.any((v) => v.memberId == member.id),
+        upvoted: votes.any((vote) => vote.memberId == member.id),
         count: votes.length,
       );
     }
@@ -349,7 +560,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       shareCode: widget.shareCode,
       place: place,
       activeMember: member,
-      sessionToken: _controller.sessionToken,
       members: payload.members,
       visits: visitsForPlace,
       vote: voteState(),
@@ -362,7 +572,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               return voteState();
             },
       api: widget.api,
-      onUnauthorized: () => _controller.handleUnauthorized(),
     );
 
     if (action == null || !mounted) return;
@@ -371,7 +580,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       return;
     }
     if (action.visitUpdated) {
-      _controller.applyVisitUpdate(place.id, member.id, action.updatedVisit);
+      _applyVisitUpdate(place.id, member.id, action.updatedVisit);
     }
   }
 
@@ -385,15 +594,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     await _openSpotDetail(winner);
   }
 
-  List<String> _availableTags(List<Place> modePlaces) => {
-    for (final place in modePlaces)
-      for (final tag in place.tags) tag.toLowerCase(),
-  }.toList();
+  List<String> _availableTags(List<Place> modePlaces) {
+    final tags = <String>{};
+    for (final place in modePlaces) {
+      for (final tag in place.tags) {
+        tags.add(tag.toLowerCase());
+      }
+    }
+    return tags.toList();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final payload = _controller.payload;
-    final activeMember = _controller.activeMember;
+    final payload = _payload;
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -407,7 +620,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          if (activeMember != null)
+          if (_activeMember != null)
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: InkWell(
@@ -427,12 +640,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       CircleAvatar(
                         radius: 11,
                         backgroundColor: parseAvatarColor(
-                          activeMember.avatarColor,
-                          activeMember.displayName,
+                          _activeMember!.avatarColor,
+                          _activeMember!.displayName,
                         ),
                         child: Text(
-                          activeMember.displayName.isNotEmpty
-                              ? activeMember.displayName.characters.first
+                          _activeMember!.displayName.isNotEmpty
+                              ? _activeMember!.displayName.characters.first
                                     .toUpperCase()
                               : '?',
                           style: const TextStyle(
@@ -446,7 +659,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 64),
                         child: Text(
-                          activeMember.displayName,
+                          _activeMember!.displayName,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: GoWhereColors.ink,
@@ -465,88 +678,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             tooltip: 'Copy board link',
             icon: const Icon(Icons.share_outlined),
           ),
-          PopupMenuButton<String>(
-            tooltip: 'Board options',
-            onSelected: (value) {
-              if (value == 'rotate') _handleRotateRecoveryCode();
-              if (value == 'forget') _handleForgetBoard();
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'rotate', child: Text('New recovery code')),
-              PopupMenuItem(
-                value: 'forget',
-                child: Text(
-                  'Forget board',
-                  style: TextStyle(color: GoWhereColors.error),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
       body: _buildBody(context),
     );
   }
 
-  Widget _buildRecoveryBanner(String code, TextTheme textTheme) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: GoWhereColors.mist,
-        borderRadius: BorderRadius.circular(GoWhereRadii.card),
-        border: Border.all(color: GoWhereColors.primary),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Save your recovery code',
-                  style: textTheme.titleMedium?.copyWith(fontSize: 13.5),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  code,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                    color: GoWhereColors.ink,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: 'Copy recovery code',
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: code));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Recovery code copied.')),
-              );
-            },
-            icon: const Icon(Icons.copy_rounded, size: 18),
-          ),
-          TextButton(
-            onPressed: _controller.clearPendingRecoveryCode,
-            child: const Text('Done'),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildBody(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final payload = _controller.payload;
 
-    if (_controller.loading) {
+    if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_controller.error != null && payload == null) {
+
+    if (_error != null && _payload == null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -560,7 +705,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                _controller.error!,
+                _error!,
                 textAlign: TextAlign.center,
                 style: textTheme.titleMedium,
               ),
@@ -578,17 +723,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       );
     }
 
-    final data = payload!;
-    final modePlaces = data.places.where((p) => p.boardMode == _mode).toList();
-    final membersById = {for (final m in data.members) m.id: m};
-    final myMemberId = _controller.activeMember?.id;
+    final payload = _payload!;
+    final modePlaces = payload.places
+        .where((p) => p.boardMode == _mode)
+        .toList();
+    final membersById = {for (final m in payload.members) m.id: m};
+    final myMemberId = _activeMember?.id;
     final myVisitsByPlaceId = <String, PlaceVisit>{};
     final visitedMembersByPlaceId = <String, List<Member>>{};
     final seenMemberByPlaceId = <String, Set<String>>{};
     final ratingTotals = <String, ({int sum, int count})>{};
     final dishNamesByPlaceId = <String, Set<String>>{};
-
-    for (final v in data.placeVisits) {
+    for (final v in payload.placeVisits) {
       if (v.rating case final rating? when rating > 0) {
         final total = ratingTotals[v.placeId];
         ratingTotals[v.placeId] = (
@@ -605,16 +751,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         myVisitsByPlaceId[v.placeId] = v;
       }
       final member = membersById[v.memberId];
-      if (member != null &&
-          seenMemberByPlaceId
-              .putIfAbsent(v.placeId, () => {})
-              .add(v.memberId)) {
-        visitedMembersByPlaceId.putIfAbsent(v.placeId, () => []).add(member);
+      if (member != null) {
+        final seen = seenMemberByPlaceId.putIfAbsent(v.placeId, () => {});
+        if (seen.add(v.memberId)) {
+          visitedMembersByPlaceId.putIfAbsent(v.placeId, () => []).add(member);
+        }
       }
     }
     final myVisited = myVisitsByPlaceId.keys.toSet();
 
-    final activeOuting = activeOutingForMode(data.outings, _mode);
+    final activeOuting = activeOutingForMode(payload.outings, _mode);
     final isOpenOuting = activeOuting != null && activeOuting.status == 'open';
     final showOutingPill =
         activeOuting != null &&
@@ -622,7 +768,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final upvotesByPlaceId = <String, int>{};
     final myUpvotedPlaceIds = <String>{};
     if (isOpenOuting) {
-      for (final v in data.votes) {
+      for (final v in payload.votes) {
         if (v.outingId == activeOuting.id && v.voteType == 'up') {
           upvotesByPlaceId[v.placeId] = (upvotesByPlaceId[v.placeId] ?? 0) + 1;
           if (myMemberId != null && v.memberId == myMemberId) {
@@ -634,7 +780,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
     final goingCount = activeOuting == null
         ? 0
-        : data.rsvps
+        : payload.rsvps
               .where(
                 (r) => r.outingId == activeOuting.id && r.status == 'going',
               )
@@ -642,20 +788,23 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final remainingVotes = activeOuting != null && myMemberId != null
         ? remainingVotesForMember(
             outing: activeOuting,
-            votes: data.votes,
+            votes: payload.votes,
             memberId: myMemberId,
           )
         : 0;
-    final winnerPlaceName = activeOuting?.winnerPlaceId == null
-        ? null
-        : data.places
-              .where((p) => p.id == activeOuting!.winnerPlaceId)
-              .map((p) => p.name)
-              .firstOrNull;
+    String? winnerPlaceName;
+    if (activeOuting?.winnerPlaceId != null) {
+      for (final p in payload.places) {
+        if (p.id == activeOuting!.winnerPlaceId) {
+          winnerPlaceName = p.name;
+          break;
+        }
+      }
+    }
 
     var attendingRsvps = const <Rsvp>[];
     if (isOpenOuting) {
-      final outingRsvps = data.rsvps
+      final outingRsvps = payload.rsvps
           .where((r) => r.outingId == activeOuting.id)
           .toList();
       attendingRsvps = outingRsvps.where((r) => r.status == 'going').toList();
@@ -665,22 +814,22 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
     final attendingMemberIds = {for (final r in attendingRsvps) r.memberId};
     final groupVisitedPlaceIds = <String>{
-      for (final v in data.placeVisits)
+      for (final v in payload.placeVisits)
         if (attendingMemberIds.contains(v.memberId)) v.placeId,
     };
+    final groupBudgetCap = effectiveGroupBudgetCap(attendingRsvps);
 
     final filtered = filterPlaces(
-      places: data.places,
+      places: payload.places,
       mode: _mode,
       filters: _filters,
       visitedPlaceIds: myVisited,
       groupVisitedPlaceIds: groupVisitedPlaceIds,
-      groupBudgetCap: effectiveGroupBudgetCap(attendingRsvps),
+      groupBudgetCap: groupBudgetCap,
       dishNamesByPlaceId: dishNamesByPlaceId,
     );
     final boardBottomPadding =
         (showOutingPill ? 152.0 : 112.0) + MediaQuery.paddingOf(context).bottom;
-    final recoveryCode = _controller.pendingRecoveryCode;
 
     final boardTab = RefreshIndicator(
       color: GoWhereColors.primary,
@@ -693,8 +842,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (recoveryCode != null)
-                    _buildRecoveryBanner(recoveryCode, textTheme),
                   Row(
                     children: [
                       Expanded(
@@ -761,14 +908,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       children: [
-                        Icon(
-                          _mode == BoardMode.eat
-                              ? Icons.restaurant_outlined
-                              : Icons.landscape_outlined,
-                          size: 36,
-                          color: GoWhereColors.muted,
-                        ),
-                        const SizedBox(height: 10),
+                        const CrowMascot(size: 112, mood: CrowMood.idle),
+                        const SizedBox(height: 8),
                         Text(
                           modePlaces.isEmpty
                               ? 'No ${_mode.label.toLowerCase()} spots yet'
@@ -797,6 +938,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 itemBuilder: (context, index) {
                   final place = filtered[index];
                   final rating = ratingTotals[place.id];
+                  final upvotes = upvotesByPlaceId[place.id] ?? 0;
                   final isUpvotedByMe = myUpvotedPlaceIds.contains(place.id);
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -810,7 +952,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                           ? null
                           : rating.sum / rating.count,
                       showVotePill: isOpenOuting,
-                      upvoteCount: upvotesByPlaceId[place.id] ?? 0,
+                      upvoteCount: upvotes,
                       isUpvotedByMe: isUpvotedByMe,
                       onToggleUpvote: isOpenOuting
                           ? () => _toggleCardUpvote(
@@ -828,6 +970,26 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ),
     );
 
+    final mapTab = MapTab(
+      places: modePlaces,
+      visitedPlaceIds: myVisited,
+      visitCounts: visitedMembersByPlaceId.map(
+        (id, members) => MapEntry(id, members.length),
+      ),
+      onOpenSpot: _openSpotDetail,
+      onAddAtPin: (lat, lng) =>
+          _openPlaceForm(initialLat: lat, initialLng: lng),
+    );
+
+    final diaryTab = DiaryTab(
+      mode: _mode,
+      places: payload.places,
+      visits: payload.placeVisits,
+      activeMemberId: myMemberId,
+      members: payload.members,
+      onOpenSpot: _openSpotDetail,
+    );
+
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Stack(
@@ -836,26 +998,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           index: _tabIndex,
           children: [
             boardTab,
-            _mapMounted
-                ? MapTab(
-                    places: modePlaces,
-                    visitedPlaceIds: myVisited,
-                    visitCounts: visitedMembersByPlaceId.map(
-                      (id, members) => MapEntry(id, members.length),
-                    ),
-                    onOpenSpot: _openSpotDetail,
-                    onAddAtPin: (lat, lng) =>
-                        _openPlaceForm(initialLat: lat, initialLng: lng),
-                  )
-                : const SizedBox.shrink(),
-            DiaryTab(
-              mode: _mode,
-              places: data.places,
-              visits: data.placeVisits,
-              activeMemberId: myMemberId,
-              members: data.members,
-              onOpenSpot: _openSpotDetail,
-            ),
+            _mapMounted ? mapTab : const SizedBox.shrink(),
+            diaryTab,
           ],
         ),
         if (!keyboardOpen && _tabIndex == 0 && showOutingPill)
@@ -870,7 +1014,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 goingCount: goingCount,
                 remainingVotes: remainingVotes,
                 winnerPlaceName: winnerPlaceName,
-                isLiveListenable: _controller.isLiveListenable,
+                isLiveListenable: _realtimeSync?.isLive,
                 onTap: () => _openOutingPoll(activeOuting),
               ),
             ),

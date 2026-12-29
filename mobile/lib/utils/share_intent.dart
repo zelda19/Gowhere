@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-import 'external_url_policy.dart';
+import '../models/workspace_models.dart';
 
 class SharedSpotDraft {
   const SharedSpotDraft({
@@ -21,9 +21,28 @@ class SharedSpotDraft {
       (sourceUrl != null && sourceUrl!.isNotEmpty);
 }
 
-const int _maxSharedTextLength = 2048;
 final RegExp _urlRegex = RegExp(r'https?://\S+', caseSensitive: false);
-final RegExp _trailingPunctuationRegex = RegExp(r'[.,;:!?)\]>]+$');
+final RegExp _googleMapsHostRegex = RegExp(
+  r'^(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|(?:com|co)\.[a-z]{2})$',
+  caseSensitive: false,
+);
+
+bool _isGoogleMapsUrl(String rawUrl) {
+  final uri = Uri.tryParse(rawUrl);
+  if (uri == null || !uri.hasScheme) return false;
+  final host = uri.host.toLowerCase();
+  final path = uri.path.toLowerCase();
+  if (host == 'maps.app.goo.gl') return true;
+  if (host == 'goo.gl' && (path == '/maps' || path.startsWith('/maps/'))) {
+    return true;
+  }
+  if (_googleMapsHostRegex.hasMatch(host)) {
+    return host.startsWith('maps.') ||
+        path == '/maps' ||
+        path.startsWith('/maps/');
+  }
+  return false;
+}
 
 String? _cleanLeadingName(String text) {
   final cleaned = text
@@ -31,20 +50,16 @@ String? _cleanLeadingName(String text) {
       .replaceAll(RegExp(r'[\s\-–—|:]+$'), '')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
-  if (cleaned.isEmpty) return null;
-  return cleaned.length > 120 ? cleaned.substring(0, 120).trim() : cleaned;
+  return cleaned.isEmpty ? null : cleaned;
 }
 
 SharedSpotDraft parseSharedText(String raw) {
-  final bounded = raw.length > _maxSharedTextLength
-      ? raw.substring(0, _maxSharedTextLength)
-      : raw;
-  final trimmed = bounded.trim();
+  final trimmed = raw.trim();
   if (trimmed.isEmpty) return const SharedSpotDraft();
 
-  final directShareCode = ExternalUrlPolicy.extractBoardShareCode(trimmed);
-  if (directShareCode != null) {
-    return SharedSpotDraft(shareCode: directShareCode);
+  final shareCode = extractShareCode(trimmed);
+  if (shareCode != null) {
+    return SharedSpotDraft(shareCode: shareCode);
   }
 
   final match = _urlRegex.firstMatch(trimmed);
@@ -52,46 +67,33 @@ SharedSpotDraft parseSharedText(String raw) {
     return SharedSpotDraft(suggestedName: _cleanLeadingName(trimmed));
   }
 
-  final rawUrl = match.group(0)!.replaceAll(_trailingPunctuationRegex, '');
+  final url = match.group(0)!;
   final leading = trimmed.substring(0, match.start);
   final suggestedName = _cleanLeadingName(leading);
 
-  final embeddedCode = ExternalUrlPolicy.extractBoardShareCode(rawUrl);
-  if (embeddedCode != null) {
-    return SharedSpotDraft(shareCode: embeddedCode);
-  }
-
-  final mapsUri = ExternalUrlPolicy.validateMapsUrl(rawUrl);
-  if (mapsUri != null) {
+  if (_isGoogleMapsUrl(url)) {
     return SharedSpotDraft(
       suggestedName: suggestedName,
-      mapsUrl: mapsUri.toString(),
+      mapsUrl: url,
     );
   }
 
-  final externalUri = ExternalUrlPolicy.validateExternalLaunchUrl(rawUrl);
-  if (externalUri != null) {
-    return SharedSpotDraft(
-      suggestedName: suggestedName,
-      sourceUrl: externalUri.toString(),
-    );
-  }
-
-  return SharedSpotDraft(suggestedName: suggestedName);
+  return SharedSpotDraft(
+    suggestedName: suggestedName,
+    sourceUrl: url,
+  );
 }
 
 class ShareIntentBridge {
   ShareIntentBridge({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel(_channelName);
+      : _channel = channel ?? const MethodChannel(_channelName);
 
   static const String _channelName = 'app.gowhere/share_intent';
   final MethodChannel _channel;
 
   Future<String?> getInitialSharedText() async {
     try {
-      final result = await _channel.invokeMethod<String>(
-        'getInitialSharedText',
-      );
+      final result = await _channel.invokeMethod<String>('getInitialSharedText');
       final trimmed = result?.trim();
       return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
     } on MissingPluginException {
