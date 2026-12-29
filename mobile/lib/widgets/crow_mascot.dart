@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 enum CrowMood { idle, thinking, happy, sleepy }
+
+enum CrowPose { sitting, standing }
 
 class CrowMarkIcon extends StatelessWidget {
   const CrowMarkIcon({super.key, this.size = 36});
@@ -28,11 +31,15 @@ class CrowMascot extends StatefulWidget {
     this.size = 136,
     this.mood = CrowMood.idle,
     this.interactive = true,
+    this.pose = CrowPose.sitting,
+    this.togglePoseOnTap = false,
   });
 
   final double size;
   final CrowMood mood;
   final bool interactive;
+  final CrowPose pose;
+  final bool togglePoseOnTap;
 
   @override
   State<CrowMascot> createState() => _CrowMascotState();
@@ -51,6 +58,17 @@ class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
     duration: _actionDuration,
   );
 
+  late bool _standing = widget.pose == CrowPose.standing;
+  late final AnimationController _stance = AnimationController(
+    vsync: this,
+    value: _standing ? 1 : 0,
+  );
+  late final Listenable _motion = Listenable.merge([
+    _ambient,
+    _action,
+    _stance,
+  ]);
+
   bool _disableAnimations = false;
   bool _isPetting = false;
   bool _staticPetActive = false;
@@ -60,7 +78,7 @@ class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _action.addStatusListener((status) {
-      if (status == AnimationStatus.completed && mounted) {
+      if (status == AnimationStatus.completed && _isPetting && mounted) {
         setState(() => _isPetting = false);
       }
     });
@@ -74,18 +92,42 @@ class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
       return;
     }
     _disableAnimations = disable;
+    if (disable) _changePose();
     _syncAmbientTicker();
   }
 
   @override
   void didUpdateWidget(covariant CrowMascot oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.pose != widget.pose ||
+        oldWidget.togglePoseOnTap != widget.togglePoseOnTap) {
+      _standing = widget.pose == CrowPose.standing;
+      _changePose();
+    }
     if (oldWidget.mood != widget.mood) {
       if (widget.mood == CrowMood.happy && !_disableAnimations && !_isPetting) {
         _action.forward(from: 0);
       }
       _syncAmbientTicker();
     }
+  }
+
+  void _changePose() {
+    final target = _standing ? 1.0 : 0.0;
+    if (_disableAnimations) {
+      _stance.value = target;
+      return;
+    }
+    // Carry momentum across a second tap, including mid-rise reversals.
+    _stance.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1, stiffness: 196, damping: 28),
+        _stance.value,
+        target,
+        _stance.velocity,
+        snapToEnd: true,
+      ),
+    );
   }
 
   void _syncAmbientTicker() {
@@ -107,6 +149,7 @@ class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
   @override
   void dispose() {
     _staticPetTimer?.cancel();
+    _stance.dispose();
     _ambient.dispose();
     _action.dispose();
     super.dispose();
@@ -114,6 +157,11 @@ class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
 
   void _petCrow() {
     if (!widget.interactive) return;
+    if (widget.togglePoseOnTap) {
+      setState(() => _standing = !_standing);
+      _changePose();
+    }
+    if (_isPetting) return;
     HapticFeedback.lightImpact();
 
     if (_disableAnimations) {
@@ -125,42 +173,37 @@ class _CrowMascotState extends State<CrowMascot> with TickerProviderStateMixin {
       return;
     }
 
-    if (_isPetting) return;
     setState(() => _isPetting = true);
     _action.forward(from: 0);
   }
 
   @override
   Widget build(BuildContext context) {
-    final height = widget.size * (648.0 / 790.0);
     final art = RepaintBoundary(
-      child: SizedBox(
-        width: widget.size,
-        height: height,
-        child: AnimatedBuilder(
-          animation: Listenable.merge([_ambient, _action]),
-          builder: (context, _) {
-            final petting = _isPetting || _staticPetActive;
-            final hopping =
-                _action.isAnimating || (_action.value > 0 && _isPetting);
-            return CustomPaint(
-              painter: _CrowMascotPainter(
-                mood: widget.mood,
-                ambient: _disableAnimations ? 0 : _ambient.value,
-                action: _disableAnimations ? 0 : (hopping ? _action.value : 0),
-                isPetting: petting,
-                reducedMotion: _disableAnimations,
-              ),
-            );
-          },
+      child: CustomPaint(
+        size: Size(widget.size, widget.size * 760 / 790),
+        painter: _CrowMascotPainter(
+          repaint: _motion,
+          mood: widget.mood,
+          stanceAnimation: _stance,
+          ambientAnimation: _ambient,
+          actionAnimation: _action,
+          isPetting: _isPetting || _staticPetActive,
+          grounded: widget.togglePoseOnTap,
+          reducedMotion: _disableAnimations,
         ),
       ),
     );
-
     if (!widget.interactive) return art;
     return Semantics(
       button: true,
       label: 'Pet the crow',
+      value: widget.togglePoseOnTap
+          ? (_standing ? 'standing' : 'sitting')
+          : null,
+      hint: widget.togglePoseOnTap
+          ? (_standing ? 'Make the crow sit' : 'Make the crow stand')
+          : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _petCrow,
@@ -227,19 +270,6 @@ class _CrowPaths {
     ..relativeQuadraticBezierTo(-2, 2, 2, 3)
     ..relativeCubicTo(93, 36, 185, 11, 255, 6)
     ..close();
-
-  static final Path farLegFill = Path()
-    ..moveTo(607, 661)
-    ..relativeLineTo(51, 20)
-    ..relativeLineTo(10, -16)
-    ..relativeLineTo(-37, -34)
-    ..close();
-
-  static final Path farLegStroke = Path()
-    ..moveTo(653, 690)
-    ..relativeQuadraticBezierTo(27, -34, 27, -82)
-    ..relativeMoveTo(-16, 67)
-    ..relativeQuadraticBezierTo(26, -19, 42, -50);
 
   static final Path body = Path()
     ..moveTo(354, 432)
@@ -315,12 +345,6 @@ class _CrowPaths {
     ..relativeCubicTo(127, -42, 193, -179, 96, -224)
     ..close();
 
-  static final Path foot = Path()
-    ..moveTo(525, 705)
-    ..relativeQuadraticBezierTo(29, -46, 36, -84)
-    ..relativeMoveTo(-25, 64)
-    ..relativeLineTo(-14, -64);
-
   // App mark paths from CrowFocus icon.svg (viewBox 320 144 450 450).
   static final Path markHead = Path()
     ..moveTo(354, 432)
@@ -366,7 +390,10 @@ class _CrowMarkPainter extends CustomPainter {
     canvas.translate(dx, dy);
     canvas.scale(scale);
 
-    canvas.drawPath(_CrowPaths.markHead, Paint()..color = const Color(0xFF111216));
+    canvas.drawPath(
+      _CrowPaths.markHead,
+      Paint()..color = const Color(0xFF111216),
+    );
     canvas.drawCircle(
       const Offset(534, 317),
       49,
@@ -393,19 +420,28 @@ class _CrowMarkPainter extends CustomPainter {
 }
 
 class _CrowMascotPainter extends CustomPainter {
-  const _CrowMascotPainter({
+  _CrowMascotPainter({
+    required super.repaint,
     required this.mood,
-    required this.ambient,
-    required this.action,
+    required this.stanceAnimation,
+    required this.ambientAnimation,
+    required this.actionAnimation,
     required this.isPetting,
+    required this.grounded,
     required this.reducedMotion,
   });
 
   final CrowMood mood;
-  final double ambient;
-  final double action;
+  final Animation<double> stanceAnimation;
+  final Animation<double> ambientAnimation;
+  final Animation<double> actionAnimation;
   final bool isPetting;
+  final bool grounded;
   final bool reducedMotion;
+
+  double get stance => stanceAnimation.value;
+  double get ambient => ambientAnimation.value;
+  double get action => actionAnimation.value;
 
   static const Color _ground = Color(0xFFE9E8E4);
   static const Color _ink = Color(0xFF111216);
@@ -417,20 +453,43 @@ class _CrowMascotPainter extends CustomPainter {
   static const Color _zzz = Color(0xFF5E6678);
   static const Color _heart = Color(0xFFF17768);
 
+  final _inkPaint = Paint()..color = _ink;
+  final _whitePaint = Paint()..color = Colors.white;
+  final _pupilPaint = Paint()..color = _pupil;
+  final _jawPaint = Paint()..color = _jaw;
+  final _billPaint = Paint()..color = _bill;
+  final _shadowPaint = Paint();
+  final _legPaint = Paint()..strokeCap = StrokeCap.round;
+
+  late final _eyePaint = Paint()
+    ..color = Colors.white
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  late final _snorePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 10
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  late final _sparklePaint = Paint()..color = _sparkle;
+  late final _heartPaint = Paint();
+
   double _degToRad(double deg) => deg * math.pi / 180.0;
 
   void _withPivot(
     Canvas canvas,
     Offset pivot, {
-    double translateX = 0,
     double translateY = 0,
     double rotateDeg = 0,
     double scaleX = 1,
     double scaleY = 1,
     required VoidCallback draw,
   }) {
+    if (translateY == 0 && rotateDeg == 0 && scaleX == 1 && scaleY == 1) {
+      draw();
+      return;
+    }
     canvas.save();
-    canvas.translate(pivot.dx + translateX, pivot.dy + translateY);
+    canvas.translate(pivot.dx, pivot.dy + translateY);
     if (rotateDeg != 0) canvas.rotate(_degToRad(rotateDeg));
     if (scaleX != 1 || scaleY != 1) canvas.scale(scaleX, scaleY);
     canvas.translate(-pivot.dx, -pivot.dy);
@@ -444,46 +503,29 @@ class _CrowMascotPainter extends CustomPainter {
     return (1.0 - math.cos(phase * 2.0 * math.pi)) * 0.5;
   }
 
-  double _blinkScaleY() {
-    // 2 cycles per 12s ambient loop (6s period with double blink).
-    final t = (ambient * 2.0) % 1.0;
-    double dip(double start, double peak, double end) {
-      if (t <= start || t >= end) return 1.0;
-      if (t < peak) {
-        return 1.0 - 0.93 * ((t - start) / (peak - start));
-      }
-      return 0.07 + 0.93 * ((t - peak) / (end - peak));
-    }
+  // Smooth the ends of each movement so a held pose starts and stops at rest.
+  double _ease(double t, double start, double end) {
+    final x = ((t - start) / (end - start)).clamp(0.0, 1.0);
+    return x * x * (3 - 2 * x);
+  }
 
-    return math.min(
-      dip(0.34, 0.355, 0.37),
-      math.min(dip(0.87, 0.885, 0.90), dip(0.93, 0.945, 0.96)),
-    );
+  double _blinkScaleY() {
+    final t = (ambient * 2) % 1;
+    double blink(double start) =>
+        _ease(t, start, start + 0.015) - _ease(t, start + 0.015, start + 0.03);
+    return 1 - 0.93 * (blink(0.34) + blink(0.87) + blink(0.93));
   }
 
   double _curiousDeg() {
     final t = ambient;
-    if (t < 0.34) return 0;
-    if (t < 0.38) return -6.0 * ((t - 0.34) / 0.04);
-    if (t < 0.50) return -6.0;
-    if (t < 0.54) return -6.0 * (1.0 - (t - 0.50) / 0.04);
-    if (t < 0.78) return 0;
-    if (t < 0.82) return 4.0 * ((t - 0.78) / 0.04);
-    if (t < 0.89) return 4.0;
-    if (t < 0.94) return 4.0 * (1.0 - (t - 0.89) / 0.05);
-    return 0;
+    return -6 * (_ease(t, 0.34, 0.38) - _ease(t, 0.50, 0.54)) +
+        4 * (_ease(t, 0.78, 0.82) - _ease(t, 0.89, 0.94));
   }
 
   double _farLegTapDeg() {
-    // Periodic double tap during idle.
     final t = ambient;
-    double pulse(double start, double peak, double end) {
-      if (t <= start || t >= end) return 0;
-      if (t < peak) return -14.0 * ((t - start) / (peak - start));
-      return -14.0 * (1.0 - (t - peak) / (end - peak));
-    }
-
-    return pulse(0.72, 0.755, 0.79) + pulse(0.79, 0.825, 0.86);
+    if (t <= 0.72 || t >= 0.86) return 0;
+    return _doubleWave((t - 0.72) / 0.14, -14);
   }
 
   ({double dy, double sx, double sy, double deg}) _hopTransform(double t) {
@@ -522,40 +564,80 @@ class _CrowMascotPainter extends CustomPainter {
 
   double _doubleWave(double t, double peak) {
     if (t <= 0 || t >= 1) return 0;
-    final half = (t * 2.0) % 1.0;
-    return math.sin(half * math.pi) * peak;
+    return (1 - math.cos(t * 4 * math.pi)) * 0.5 * peak;
   }
 
   double _singleWave(double t, double peak) {
     if (t <= 0 || t >= 1) return 0;
-    return math.sin(t * math.pi) * peak;
+    return (1 - math.cos(t * 2 * math.pi)) * 0.5 * peak;
+  }
+
+  // The toes roll forward while the ankles slide under the rising body.
+  void _drawLeg(Canvas canvas, {required bool far, required double tap}) {
+    final ankle = Offset.lerp(
+      far ? const Offset(658, 690) : const Offset(524, 697),
+      far ? const Offset(558, 695) : const Offset(419, 695),
+      stance,
+    )!;
+    final hip = Offset.lerp(
+      far ? const Offset(588, 633) : const Offset(524, 692),
+      far ? const Offset(548, 552) : const Offset(431, 573),
+      stance,
+    )!;
+    final paint = _legPaint
+      ..color = far ? _ink : _leg
+      ..strokeWidth = 23;
+    canvas.drawLine(hip, ankle, paint);
+    _withPivot(
+      canvas,
+      ankle,
+      rotateDeg: (far ? -69.0 : -80.0) * (1 - stance) + tap,
+      draw: () {
+        paint.strokeWidth = 18;
+        canvas.drawLine(ankle, ankle + const Offset(71, 3), paint);
+        canvas.drawLine(ankle, ankle + const Offset(53, -23), paint);
+        if (stance > 0) {
+          canvas.drawLine(
+            ankle,
+            ankle + Offset(-31 * stance, 5 * stance),
+            paint,
+          );
+        }
+      },
+    );
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = math.min(size.width / 790.0, size.height / 648.0);
+    final scale = math.min(size.width / 790.0, size.height / 760.0);
     final dx = (size.width - 790.0 * scale) / 2.0 - 65.0 * scale;
-    final dy = (size.height - 648.0 * scale) / 2.0 - 120.0 * scale;
+    final dy = (size.height - 760.0 * scale) / 2.0 + 15.0 * scale;
 
     canvas.save();
     canvas.translate(dx, dy);
     canvas.scale(scale);
 
     final breath = reducedMotion ? 0.0 : _breathWave();
-    final isAction = !reducedMotion && action > 0;
-    final hop = isAction
+    final isAction = !reducedMotion && actionAnimation.isAnimating;
+    final shifting = 4 * stance * (1 - stance);
+    final hop = isAction && !grounded
         ? _hopTransform(action)
         : (dy: 0.0, sx: 1.0, sy: 1.0, deg: 0.0);
 
-    final showHappyEye = isPetting || mood == CrowMood.happy;
+    final lift = 116 * stance;
+    final petSmile = !isPetting || reducedMotion
+        ? 1.0
+        : _ease(action, 0, 0.14) - _ease(action, 0.76, 1);
+    final showHappyEye =
+        (isPetting && petSmile > 0.76) || mood == CrowMood.happy;
     final showSleepEye = !showHappyEye && mood == CrowMood.sleepy;
     final showSparkles = !isPetting && mood == CrowMood.happy;
     final showZzz = !isPetting && mood == CrowMood.sleepy;
     final showHearts = isPetting;
 
     // 1. Ground shadow (shrinks slightly at hop apex).
-    final shadowPeak = isAction ? _singleWave(action, 1.0) : 0.0;
-    final shadowScaleX = 1.0 - 0.34 * shadowPeak;
+    final shadowPeak = -hop.dy / 104;
+    final shadowScaleX = 1.0 - 0.34 * shadowPeak - 0.24 * stance;
     final shadowAlpha = 1.0 - 0.50 * shadowPeak;
     _withPivot(
       canvas,
@@ -564,7 +646,10 @@ class _CrowMascotPainter extends CustomPainter {
       draw: () {
         canvas.drawPath(
           _CrowPaths.ground,
-          Paint()..color = _ground.withValues(alpha: shadowAlpha),
+          _shadowPaint
+            ..color = shadowPeak == 0
+                ? _ground
+                : _ground.withValues(alpha: shadowAlpha),
         );
       },
     );
@@ -579,11 +664,12 @@ class _CrowMascotPainter extends CustomPainter {
       _withPivot(
         canvas,
         const Offset(750, 200),
+        translateY: -lift,
         rotateDeg: 9.0 * glint,
         scaleX: sparkleScale,
         scaleY: sparkleScale,
         draw: () {
-          final paint = Paint()..color = _sparkle;
+          final paint = _sparklePaint;
           canvas.drawPath(_CrowPaths.sparkleLarge, paint);
           canvas.drawPath(_CrowPaths.sparkleSmall, paint);
         },
@@ -601,12 +687,7 @@ class _CrowMascotPainter extends CustomPainter {
       );
       canvas.drawPath(
         _CrowPaths.zzz,
-        Paint()
-          ..color = _zzz.withValues(alpha: opacity)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 10
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
+        _snorePaint..color = _zzz.withValues(alpha: opacity),
       );
       canvas.restore();
     }
@@ -626,18 +707,18 @@ class _CrowMascotPainter extends CustomPainter {
       }
       final moveP = reducedMotion ? 0.5 : Curves.easeOut.transform(ht);
       canvas.save();
-      canvas.translate(-40 + 52 * moveP, 90 - 135 * moveP);
+      canvas.translate(-40 + 52 * moveP, 130 - 135 * moveP - lift);
       canvas.drawPath(
         _CrowPaths.hearts,
-        Paint()..color = _heart.withValues(alpha: opacity),
+        _heartPaint..color = _heart.withValues(alpha: opacity),
       );
       canvas.restore();
     }
 
-    // 5. Seated crow jump group.
+    // Keep the feet planted through pose changes, lifting only during a hop.
     final thinkingBounceDy =
         (!reducedMotion && mood == CrowMood.thinking && !isAction)
-        ? -math.sin(((ambient * 10.0) % 1.0) * math.pi).abs() * 14.0
+        ? _singleWave((ambient * 10) % 1.0, -14)
         : 0.0;
 
     _withPivot(
@@ -648,36 +729,19 @@ class _CrowMascotPainter extends CustomPainter {
       scaleX: hop.sx,
       scaleY: hop.sy,
       draw: () {
-        // Tail.
-        final tailDeg = isAction ? _singleWave(action, 13.0) : 0.0;
+        _drawLeg(
+          canvas,
+          far: true,
+          tap: !reducedMotion && mood == CrowMood.idle && !isAction
+              ? _farLegTapDeg() * (1 - stance)
+              : 0,
+        );
         _withPivot(
           canvas,
           const Offset(381, 643),
-          rotateDeg: tailDeg,
-          draw: () {
-            canvas.drawPath(_CrowPaths.tail, Paint()..color = _ink);
-          },
-        );
-
-        // Far leg.
-        final farLegDeg = (!reducedMotion && mood == CrowMood.idle && !isAction)
-            ? _farLegTapDeg()
-            : 0.0;
-        _withPivot(
-          canvas,
-          const Offset(617, 648),
-          rotateDeg: farLegDeg,
-          draw: () {
-            canvas.drawPath(_CrowPaths.farLegFill, Paint()..color = _ink);
-            canvas.drawPath(
-              _CrowPaths.farLegStroke,
-              Paint()
-                ..color = _leg
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 18
-                ..strokeCap = StrokeCap.round,
-            );
-          },
+          translateY: -lift,
+          rotateDeg: 16 * stance + (isAction ? _singleWave(action, 13.0) : 0),
+          draw: () => canvas.drawPath(_CrowPaths.tail, _inkPaint),
         );
 
         // Breathing bird group.
@@ -686,23 +750,23 @@ class _CrowMascotPainter extends CustomPainter {
         _withPivot(
           canvas,
           const Offset(465, 697),
+          translateY: -lift,
+          rotateDeg: 3.5 * shifting,
           scaleX: bodyScaleX,
           scaleY: bodyScaleY,
           draw: () {
-            canvas.drawPath(_CrowPaths.body, Paint()..color = _ink);
+            canvas.drawPath(_CrowPaths.body, _inkPaint);
 
             // Head transform based on mood / petting.
             double headDeg = 0;
             double headDy = 0;
-            if (isPetting && !reducedMotion) {
-              headDeg = -7.0;
-            } else if (!reducedMotion) {
+            if (!reducedMotion) {
               switch (mood) {
                 case CrowMood.idle:
                   headDeg = _curiousDeg();
                 case CrowMood.thinking:
                   final p = (ambient * 6.0) % 1.0;
-                  headDeg = -6.0 + math.sin(p * 2.0 * math.pi) * 4.5;
+                  headDeg = -12.0 + math.sin(p * 2.0 * math.pi) * 4.5;
                 case CrowMood.happy:
                   headDeg = -4.0 + breath * 3.0;
                 case CrowMood.sleepy:
@@ -720,9 +784,9 @@ class _CrowMascotPainter extends CustomPainter {
               canvas,
               const Offset(498, 430),
               translateY: headDy,
-              rotateDeg: headDeg,
+              rotateDeg: headDeg - (isPetting ? _singleWave(action, 7) : 0),
               draw: () {
-                canvas.drawPath(_CrowPaths.head, Paint()..color = _ink);
+                canvas.drawPath(_CrowPaths.head, _inkPaint);
 
                 // Crest.
                 final crestDeg = isAction ? _singleWave(action, 13.0) : 0.0;
@@ -731,7 +795,7 @@ class _CrowMascotPainter extends CustomPainter {
                   const Offset(494, 244),
                   rotateDeg: crestDeg,
                   draw: () {
-                    canvas.drawPath(_CrowPaths.crest, Paint()..color = _ink);
+                    canvas.drawPath(_CrowPaths.crest, _inkPaint);
                   },
                 );
 
@@ -744,32 +808,21 @@ class _CrowMascotPainter extends CustomPainter {
                   const Offset(616, 380),
                   rotateDeg: jawDeg,
                   draw: () {
-                    canvas.drawPath(_CrowPaths.lowerJaw, Paint()..color = _jaw);
+                    canvas.drawPath(_CrowPaths.lowerJaw, _jawPaint);
                   },
                 );
-                canvas.drawPath(_CrowPaths.upperBill, Paint()..color = _bill);
+                canvas.drawPath(_CrowPaths.upperBill, _billPaint);
 
                 // Eyes.
-                if (showHappyEye) {
+                if (showHappyEye || showSleepEye) {
                   canvas.drawPath(
-                    _CrowPaths.happyEye,
-                    Paint()
-                      ..color = Colors.white
-                      ..style = PaintingStyle.stroke
-                      ..strokeWidth = 13
-                      ..strokeCap = StrokeCap.round,
-                  );
-                } else if (showSleepEye) {
-                  canvas.drawPath(
-                    _CrowPaths.sleepEye,
-                    Paint()
-                      ..color = Colors.white
-                      ..style = PaintingStyle.stroke
-                      ..strokeWidth = 12
-                      ..strokeCap = StrokeCap.round,
+                    showHappyEye ? _CrowPaths.happyEye : _CrowPaths.sleepEye,
+                    _eyePaint..strokeWidth = showHappyEye ? 13 : 12,
                   );
                 } else {
-                  final eyeScaleY = reducedMotion ? 1.0 : _blinkScaleY();
+                  final eyeScaleY = reducedMotion
+                      ? 1.0
+                      : _blinkScaleY() * (isPetting ? 1 - petSmile : 1);
                   _withPivot(
                     canvas,
                     const Offset(534, 317),
@@ -778,12 +831,12 @@ class _CrowMascotPainter extends CustomPainter {
                       canvas.drawCircle(
                         const Offset(534, 317),
                         49,
-                        Paint()..color = Colors.white,
+                        _whitePaint,
                       );
                       canvas.drawCircle(
                         const Offset(534, 317),
                         37.5,
-                        Paint()..color = _pupil,
+                        _pupilPaint,
                       );
                     },
                   );
@@ -793,41 +846,27 @@ class _CrowMascotPainter extends CustomPainter {
 
             // Wing.
             final wingDeg = isAction
-                ? _doubleWave(action, isPetting ? 54.0 : 28.0)
+                ? (grounded
+                      ? _singleWave(action, 14)
+                      : _doubleWave(action, isPetting ? 54.0 : 28.0))
                 : (!reducedMotion && mood == CrowMood.thinking
                       ? math.sin(((ambient * 10.0) % 1.0) * 2.0 * math.pi) * 4.0
                       : 0.0);
             _withPivot(
               canvas,
               const Offset(416, 460),
-              rotateDeg: wingDeg,
+              rotateDeg: wingDeg + 10 * shifting,
               draw: () {
-                canvas.drawPath(_CrowPaths.wing, Paint()..color = _ink);
-                canvas.drawPath(
-                  _CrowPaths.wingStripe,
-                  Paint()..color = Colors.white,
-                );
+                canvas.drawPath(_CrowPaths.wing, _inkPaint);
+                canvas.drawPath(_CrowPaths.wingStripe, _whitePaint);
               },
             );
           },
         );
-
-        // Forward foot.
-        final footDeg = isAction ? _singleWave(action, 33.0) : 0.0;
-        _withPivot(
+        _drawLeg(
           canvas,
-          const Offset(535, 678),
-          rotateDeg: footDeg,
-          draw: () {
-            canvas.drawPath(
-              _CrowPaths.foot,
-              Paint()
-                ..color = _leg
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 18
-                ..strokeCap = StrokeCap.round,
-            );
-          },
+          far: false,
+          tap: isAction && !grounded ? _singleWave(action, 25) : 0,
         );
       },
     );
@@ -838,8 +877,10 @@ class _CrowMascotPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _CrowMascotPainter oldDelegate) {
     return oldDelegate.mood != mood ||
-        oldDelegate.ambient != ambient ||
-        oldDelegate.action != action ||
+        oldDelegate.stanceAnimation != stanceAnimation ||
+        oldDelegate.ambientAnimation != ambientAnimation ||
+        oldDelegate.actionAnimation != actionAnimation ||
+        oldDelegate.grounded != grounded ||
         oldDelegate.isPetting != isPetting ||
         oldDelegate.reducedMotion != reducedMotion;
   }

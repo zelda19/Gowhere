@@ -16,6 +16,8 @@ Future<Place?> showSpinnerSheet({
 }) {
   return showModalBottomSheet<Place>(
     context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
     sheetAnimationStyle: GoWhereTheme.sheetAnimation(context),
     backgroundColor: GoWhereColors.card,
     shape: const RoundedRectangleBorder(
@@ -23,7 +25,12 @@ Future<Place?> showSpinnerSheet({
         top: Radius.circular(GoWhereRadii.sheet),
       ),
     ),
-    builder: (ctx) => _SpinnerSheetBody(candidates: candidates),
+    builder: (ctx) => SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        child: _SpinnerSheetBody(candidates: candidates),
+      ),
+    ),
   );
 }
 
@@ -124,6 +131,7 @@ class _SpinnerSheetBodyState extends State<_SpinnerSheetBody> {
           Center(
             child: CrowMascot(
               size: 108,
+              pose: _spinning ? CrowPose.sitting : CrowPose.standing,
               mood: _spinning ? CrowMood.thinking : CrowMood.happy,
             ),
           ),
@@ -140,7 +148,9 @@ class _SpinnerSheetBodyState extends State<_SpinnerSheetBody> {
               color: GoWhereColors.mist,
               borderRadius: BorderRadius.circular(GoWhereRadii.card),
               border: Border.all(
-                color: _spinning ? GoWhereColors.hairline : GoWhereColors.primary,
+                color: _spinning
+                    ? GoWhereColors.hairline
+                    : GoWhereColors.primary,
                 width: _spinning ? 1 : 1.5,
               ),
             ),

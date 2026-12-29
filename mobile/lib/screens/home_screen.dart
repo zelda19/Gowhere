@@ -284,7 +284,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text('GoWhere', style: text.headlineMedium),
+                        child: Text('CroWhere', style: text.headlineMedium),
                       ),
                       DecoratedBox(
                         decoration: BoxDecoration(
@@ -305,7 +305,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 16),
                   const Center(
-                    child: CrowMascot(size: 136, mood: CrowMood.idle),
+                    child: CrowMascot(size: 136, togglePoseOnTap: true),
                   ),
                   const SizedBox(height: 10),
                   Text(

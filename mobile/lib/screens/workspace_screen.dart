@@ -615,7 +615,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         surfaceTintColor: Colors.transparent,
         titleSpacing: 0,
         title: Text(
-          payload?.workspace.name ?? 'GoWhere',
+          payload?.workspace.name ?? 'CroWhere',
           style: textTheme.titleLarge,
           overflow: TextOverflow.ellipsis,
         ),
@@ -997,9 +997,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         IndexedStack(
           index: _tabIndex,
           children: [
-            boardTab,
+            TickerMode(enabled: _tabIndex == 0, child: boardTab),
             _mapMounted ? mapTab : const SizedBox.shrink(),
-            diaryTab,
+            TickerMode(enabled: _tabIndex == 2, child: diaryTab),
           ],
         ),
         if (!keyboardOpen && _tabIndex == 0 && showOutingPill)

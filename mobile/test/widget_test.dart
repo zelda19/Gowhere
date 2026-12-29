@@ -30,7 +30,7 @@ void main() {
     await tester.pumpWidget(GoWhereApp(api: mockApi, localStore: LocalStore()));
     await tester.pumpAndSettle();
 
-    expect(find.text('GoWhere'), findsOneWidget);
+    expect(find.text('CroWhere'), findsOneWidget);
     expect(find.text("Can't decide where to go?"), findsOneWidget);
     expect(find.text('Create Board'), findsWidgets);
     expect(find.text('Create & Open Board'), findsOneWidget);

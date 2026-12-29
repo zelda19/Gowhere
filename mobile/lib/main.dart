@@ -39,7 +39,7 @@ class _GoWhereAppState extends State<GoWhereApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'GoWhere',
+      title: 'CroWhere',
       debugShowCheckedModeBanner: false,
       theme: _theme,
       home: HomeScreen(

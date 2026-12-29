@@ -75,9 +75,9 @@ class _ShareCardSheetState extends State<ShareCardSheet> {
 
   String get _shareText => switch (widget._variant) {
         _ShareCardVariant.winner =>
-          "We're going to ${widget.place!.name}! Decided on GoWhere.",
+          "We're going to ${widget.place!.name}! Decided on CroWhere.",
         _ShareCardVariant.billOut =>
-          'My ${widget.mode!.label.toLowerCase()} diary on GoWhere.',
+          'My ${widget.mode!.label.toLowerCase()} diary on CroWhere.',
       };
 
   Future<void> _share() async {
@@ -281,7 +281,7 @@ class _WinnerCard extends StatelessWidget {
         children: [
           const Row(
             children: [
-              _MonoLabel('GOWHERE', color: GoWhereColors.primary),
+              _MonoLabel('CROWHERE', color: GoWhereColors.primary),
               Spacer(),
               Icon(Icons.location_on_rounded,
                   size: 16, color: GoWhereColors.primary),

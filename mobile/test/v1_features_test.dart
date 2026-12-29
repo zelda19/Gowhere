@@ -161,7 +161,7 @@ void main() {
       ),
     );
 
-    expect(find.text('GOWHERE'), findsOneWidget);
+    expect(find.text('CROWHERE'), findsOneWidget);
     expect(find.text("WE'RE GOING TO"), findsOneWidget);
     expect(find.text('Yardstick Coffee'), findsOneWidget);
     expect(find.text('gowhere-six.vercel.app'), findsOneWidget);
