@@ -29,6 +29,7 @@ Future<void> showSwipeVoteSheet({
 }) {
   return showModalBottomSheet<void>(
     context: context,
+    sheetAnimationStyle: GoWhereTheme.sheetAnimation(context),
     isScrollControlled: true,
     enableDrag: false,
     backgroundColor: GoWhereColors.canvas,

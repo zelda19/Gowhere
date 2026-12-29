@@ -30,6 +30,7 @@ class FilterBar extends StatelessWidget {
   Future<void> _openFilterSheet(BuildContext context) async {
     final result = await showModalBottomSheet<PlaceFilterState>(
       context: context,
+      sheetAnimationStyle: GoWhereTheme.sheetAnimation(context),
       backgroundColor: GoWhereColors.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -38,7 +39,7 @@ class FilterBar extends StatelessWidget {
       ),
       builder: (ctx) => _FilterSheetBody(initialFilters: filters),
     );
-    if (result != null) {
+    if (result != null && context.mounted) {
       onChanged(result);
     }
   }
@@ -77,7 +78,7 @@ class FilterBar extends StatelessWidget {
                     color: GoWhereColors.ink,
                   ),
                   decoration: const InputDecoration(
-                    hintText: 'Search spots...',
+                    hintText: 'Search spots, dishes, or tags...',
                     hintStyle: TextStyle(
                       fontSize: 13.5,
                       color: GoWhereColors.muted,
@@ -90,7 +91,10 @@ class FilterBar extends StatelessWidget {
               ),
               if (filters.query.isNotEmpty)
                 IconButton(
-                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
                   icon: const Icon(Icons.close_rounded, size: 17),
                   tooltip: 'Clear search',
                   onPressed: () {
@@ -98,48 +102,47 @@ class FilterBar extends StatelessWidget {
                     onChanged(filters.copyWith(query: ''));
                   },
                 ),
-              Container(
-                width: 1,
-                height: 22,
-                color: GoWhereColors.hairline,
-              ),
-              InkWell(
-                borderRadius: const BorderRadius.horizontal(
-                  right: Radius.circular(GoWhereRadii.pill),
-                ),
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  _openFilterSheet(context);
-                },
-                child: SizedBox(
-                  height: 46,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 13),
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      alignment: Alignment.center,
-                      children: [
-                        Icon(
-                          Icons.tune_rounded,
-                          size: 19,
-                          color: hasSheetFilters
-                              ? GoWhereColors.primary
-                              : GoWhereColors.ink,
-                        ),
-                        if (hasSheetFilters)
-                          Positioned(
-                            top: 10,
-                            right: -2,
-                            child: Container(
-                              width: 7,
-                              height: 7,
-                              decoration: const BoxDecoration(
-                                color: GoWhereColors.primary,
-                                shape: BoxShape.circle,
+              Container(width: 1, height: 22, color: GoWhereColors.hairline),
+              Tooltip(
+                message: 'Filters',
+                child: InkWell(
+                  borderRadius: const BorderRadius.horizontal(
+                    right: Radius.circular(GoWhereRadii.pill),
+                  ),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    _openFilterSheet(context);
+                  },
+                  child: SizedBox(
+                    height: 46,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.center,
+                        children: [
+                          Icon(
+                            Icons.tune_rounded,
+                            size: 19,
+                            color: hasSheetFilters
+                                ? GoWhereColors.primary
+                                : GoWhereColors.ink,
+                          ),
+                          if (hasSheetFilters)
+                            Positioned(
+                              top: 10,
+                              right: -2,
+                              child: Container(
+                                width: 7,
+                                height: 7,
+                                decoration: const BoxDecoration(
+                                  color: GoWhereColors.primary,
+                                  shape: BoxShape.circle,
+                                ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -149,12 +152,12 @@ class FilterBar extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         SizedBox(
-          height: 36,
+          height: 44,
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
               _FilterChipPill(
-                label: 'Unvisited',
+                label: 'Want to try',
                 selected: unvisitedSelected,
                 onTap: () {
                   HapticFeedback.selectionClick();
@@ -180,6 +183,17 @@ class FilterBar extends StatelessWidget {
                   },
                 ),
               ],
+              const SizedBox(width: 6),
+              _FilterChipPill(
+                label: 'Budget',
+                selected: filters.maxBudgetTier == 1,
+                onTap: () => onChanged(
+                  filters.copyWith(
+                    maxBudgetTier: 1,
+                    clearMaxBudget: filters.maxBudgetTier == 1,
+                  ),
+                ),
+              ),
               for (final tag in availableTags) ...[
                 const SizedBox(width: 6),
                 _FilterChipPill(
@@ -216,7 +230,7 @@ class _FilterChipPill extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.minHeight = 36,
+    this.minHeight = 44,
     this.horizontalPadding = 13,
   });
 
@@ -233,8 +247,10 @@ class _FilterChipPill extends StatelessWidget {
       borderRadius: BorderRadius.circular(GoWhereRadii.pill),
       child: Container(
         constraints: BoxConstraints(minHeight: minHeight),
-        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-        alignment: Alignment.center,
+        padding: EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: 8,
+        ),
         decoration: BoxDecoration(
           color: selected ? GoWhereColors.mist : GoWhereColors.card,
           borderRadius: BorderRadius.circular(GoWhereRadii.pill),
@@ -242,13 +258,20 @@ class _FilterChipPill extends StatelessWidget {
             color: selected ? GoWhereColors.primary : GoWhereColors.hairline,
           ),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? GoWhereColors.primary : GoWhereColors.ink,
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: selected
+                    ? GoWhereColors.primaryActive
+                    : GoWhereColors.ink,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -329,7 +352,7 @@ class _FilterSheetBodyState extends State<_FilterSheetBody> {
                       VisitFilter.visited => 'Visited',
                     },
                     selected: _visitFilter == option,
-                    minHeight: 40,
+                    minHeight: 44,
                     horizontalPadding: 15,
                     onTap: () => setState(() => _visitFilter = option),
                   ),
@@ -345,7 +368,7 @@ class _FilterSheetBodyState extends State<_FilterSheetBody> {
                 _FilterChipPill(
                   label: 'Any',
                   selected: _maxBudgetTier == null,
-                  minHeight: 40,
+                  minHeight: 44,
                   horizontalPadding: 15,
                   onTap: () => setState(() => _maxBudgetTier = null),
                 ),
@@ -353,7 +376,7 @@ class _FilterSheetBodyState extends State<_FilterSheetBody> {
                   _FilterChipPill(
                     label: entry.value,
                     selected: _maxBudgetTier == entry.key,
-                    minHeight: 40,
+                    minHeight: 44,
                     horizontalPadding: 15,
                     onTap: () => setState(() => _maxBudgetTier = entry.key),
                   ),

@@ -85,10 +85,10 @@ void main() {
       ),
     );
 
-    expect(find.text('K'), findsOneWidget);
+    expect(find.text('KR'), findsOneWidget);
     expect(find.text('Khao Ramen'), findsOneWidget);
-    expect(find.text('Mid'), findsOneWidget);
-    expect(find.text('~450 PHP/person · ramen'), findsOneWidget);
+    expect(find.text('ramen · Mid'), findsOneWidget);
+    expect(find.text('Visited by 1'), findsOneWidget);
     expect(find.text('A'), findsOneWidget);
   });
 }

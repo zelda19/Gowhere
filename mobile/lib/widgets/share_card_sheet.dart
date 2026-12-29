@@ -21,6 +21,7 @@ Future<void> showShareCardSheet({
 }) {
   return showModalBottomSheet<void>(
     context: context,
+    sheetAnimationStyle: GoWhereTheme.sheetAnimation(context),
     isScrollControlled: true,
     backgroundColor: GoWhereColors.canvas,
     shape: const RoundedRectangleBorder(

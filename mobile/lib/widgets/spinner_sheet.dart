@@ -15,6 +15,7 @@ Future<Place?> showSpinnerSheet({
 }) {
   return showModalBottomSheet<Place>(
     context: context,
+    sheetAnimationStyle: GoWhereTheme.sheetAnimation(context),
     backgroundColor: GoWhereColors.card,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(

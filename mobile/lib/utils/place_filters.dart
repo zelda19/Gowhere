@@ -50,15 +50,17 @@ class PlaceFilterState {
   }) {
     return PlaceFilterState(
       query: query ?? this.query,
-      maxBudgetTier:
-          clearMaxBudget ? null : (maxBudgetTier ?? this.maxBudgetTier),
+      maxBudgetTier: clearMaxBudget
+          ? null
+          : (maxBudgetTier ?? this.maxBudgetTier),
       visitFilter: visitFilter ?? this.visitFilter,
       includedTags: includedTags ?? this.includedTags,
       excludedTags: excludedTags ?? this.excludedTags,
       anchorLat: clearDistance ? null : (anchorLat ?? this.anchorLat),
       anchorLng: clearDistance ? null : (anchorLng ?? this.anchorLng),
-      maxDistanceKm:
-          clearDistance ? null : (maxDistanceKm ?? this.maxDistanceKm),
+      maxDistanceKm: clearDistance
+          ? null
+          : (maxDistanceKm ?? this.maxDistanceKm),
       groupFitOnly: groupFitOnly ?? this.groupFitOnly,
     );
   }
@@ -104,9 +106,11 @@ List<Place> filterPlaces({
   required Set<String> visitedPlaceIds,
   Set<String> groupVisitedPlaceIds = const {},
   int? groupBudgetCap,
+  Map<String, Set<String>> dishNamesByPlaceId = const {},
 }) {
   final needle = filters.query.trim().toLowerCase();
-  final hasRadius = filters.anchorLat != null &&
+  final hasRadius =
+      filters.anchorLat != null &&
       filters.anchorLng != null &&
       filters.maxDistanceKm != null;
 
@@ -159,6 +163,7 @@ List<Place> filterPlaces({
         if (place.address != null) place.address!,
         if (place.notes != null) place.notes!,
         ...place.tags,
+        ...?dishNamesByPlaceId[place.id],
       ];
       final matched = haystacks.any((h) => h.toLowerCase().contains(needle));
       if (!matched) return false;

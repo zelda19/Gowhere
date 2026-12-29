@@ -9,6 +9,8 @@ import '../models/workspace_models.dart';
 import '../theme/gowhere_theme.dart';
 import '../utils/haversine.dart';
 
+import 'place_card.dart';
+
 const LatLng _defaultCenter = LatLng(14.5995, 120.9842);
 
 class MapTab extends StatefulWidget {
@@ -17,12 +19,14 @@ class MapTab extends StatefulWidget {
     required this.places,
     required this.visitedPlaceIds,
     required this.onOpenSpot,
+    this.visitCounts = const {},
     required this.onAddAtPin,
   });
 
   final List<Place> places;
   final Set<String> visitedPlaceIds;
   final ValueChanged<Place> onOpenSpot;
+  final Map<String, int> visitCounts;
   final void Function(double lat, double lng) onAddAtPin;
 
   @override
@@ -33,7 +37,7 @@ class _MapTabState extends State<MapTab> {
   final MapController _mapController = MapController();
 
   String _filter = 'all';
-  Place? _selectedPlace;
+  String? _selectedPlaceId;
   LatLng? _draftPin;
   LatLng? _userAnchor;
   bool _locating = false;
@@ -49,9 +53,8 @@ class _MapTabState extends State<MapTab> {
     }).toList();
   }
 
-  List<Place> get _unpinnedPlaces => widget.places
-      .where((p) => p.lat == null || p.lng == null)
-      .toList();
+  List<Place> get _unpinnedPlaces =>
+      widget.places.where((p) => p.lat == null || p.lng == null).toList();
 
   LatLng _initialCenter() {
     final pinned = _pinnedPlaces;
@@ -91,7 +94,7 @@ class _MapTabState extends State<MapTab> {
       setState(() {
         _userAnchor = anchor;
         _draftPin = anchor;
-        _selectedPlace = null;
+        _selectedPlaceId = null;
       });
       _mapController.move(anchor, 14);
     } catch (_) {
@@ -115,9 +118,8 @@ class _MapTabState extends State<MapTab> {
 
   void _showSnack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   double? _distanceKm(Place place) {
@@ -137,10 +139,9 @@ class _MapTabState extends State<MapTab> {
     final textTheme = Theme.of(context).textTheme;
     final pinned = _pinnedPlaces;
     final unpinned = _unpinnedPlaces;
-    final selected = _selectedPlace != null &&
-            pinned.any((p) => p.id == _selectedPlace!.id)
-        ? _selectedPlace
-        : null;
+    final selected = pinned
+        .where((place) => place.id == _selectedPlaceId)
+        .firstOrNull;
 
     return Stack(
       children: [
@@ -151,7 +152,7 @@ class _MapTabState extends State<MapTab> {
             initialZoom: pinned.isNotEmpty ? 13 : 11,
             onTap: (_, point) {
               setState(() {
-                _selectedPlace = null;
+                _selectedPlaceId = null;
                 _draftPin = point;
               });
             },
@@ -164,23 +165,8 @@ class _MapTabState extends State<MapTab> {
             MarkerLayer(
               markers: [
                 for (final place in pinned)
-                  Marker(
-                    point: LatLng(place.lat!, place.lng!),
-                    width: 44,
-                    height: 44,
-                    child: GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _draftPin = null;
-                          _selectedPlace = place;
-                        });
-                      },
-                      child: _SpotPin(
-                        visited: widget.visitedPlaceIds.contains(place.id),
-                        selected: selected?.id == place.id,
-                      ),
-                    ),
-                  ),
+                  if (place.id != selected?.id) _marker(place, selected: false),
+                if (selected != null) _marker(selected, selected: true),
                 if (_draftPin != null)
                   Marker(
                     point: _draftPin!,
@@ -208,72 +194,77 @@ class _MapTabState extends State<MapTab> {
               ),
               child: const Text(
                 '© OpenStreetMap',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: GoWhereColors.muted,
-                ),
+                style: TextStyle(fontSize: 10, color: GoWhereColors.muted),
               ),
             ),
           ),
         ),
         Positioned(
           top: 10,
-          left: 12,
-          right: 12,
+          left: 16,
+          right: 16,
           child: Column(
             children: [
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _FilterPill(
-                      label: 'All',
-                      selected: _filter == 'all',
-                      onTap: () => setState(() {
-                        _filter = 'all';
-                        _selectedPlace = null;
-                      }),
-                    ),
-                    const SizedBox(width: 6),
-                    _FilterPill(
-                      label: 'Visited',
-                      dotColor: GoWhereColors.sage,
-                      selected: _filter == 'visited',
-                      onTap: () => setState(() {
-                        _filter = 'visited';
-                        _selectedPlace = null;
-                      }),
-                    ),
-                    const SizedBox(width: 6),
-                    _FilterPill(
-                      label: 'Want to try',
-                      dotColor: GoWhereColors.primary,
-                      selected: _filter == 'want',
-                      onTap: () => setState(() {
-                        _filter = 'want';
-                        _selectedPlace = null;
-                      }),
-                    ),
-                    const SizedBox(width: 6),
-                    FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: GoWhereColors.card,
-                        foregroundColor: GoWhereColors.ink,
-                        minimumSize: const Size(0, 38),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: GoWhereColors.card,
+                          borderRadius: BorderRadius.circular(
+                            GoWhereRadii.pill,
+                          ),
+                          border: Border.all(color: GoWhereColors.hairline),
+                        ),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: Row(
+                            children: [
+                              for (final (value, label, dot) in const [
+                                ('all', 'All', null),
+                                ('visited', 'Visited', GoWhereColors.sage),
+                                ('want', 'Want to try', GoWhereColors.primary),
+                              ])
+                                _FilterPill(
+                                  label: label,
+                                  dotColor: dot,
+                                  selected: _filter == value,
+                                  onTap: () => setState(() {
+                                    _filter = value;
+                                    _selectedPlaceId = null;
+                                  }),
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
-                      onPressed: _locating ? null : _locateMe,
-                      icon: _locating
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.my_location_rounded, size: 16),
-                      label: const Text('Near me'),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      shape: const StadiumBorder(),
+                      minimumSize: const Size(44, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    onPressed: _locating ? null : _locateMe,
+                    icon: _locating
+                        ? const SizedBox.square(
+                            dimension: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(
+                            Icons.my_location_rounded,
+                            size: 15,
+                            color: GoWhereColors.primary,
+                          ),
+                    label: const Text('Near me'),
+                  ),
+                ],
               ),
               if (unpinned.isNotEmpty) ...[
                 const SizedBox(height: 6),
@@ -281,8 +272,11 @@ class _MapTabState extends State<MapTab> {
                   backgroundColor: GoWhereColors.card,
                   avatar: const Icon(Icons.location_off_outlined, size: 16),
                   label: Text('${unpinned.length} unpinned'),
-                  onPressed: () =>
-                      setState(() => _showUnpinned = !_showUnpinned),
+                  onPressed: () => setState(() {
+                    _showUnpinned = !_showUnpinned;
+                    _selectedPlaceId = null;
+                    _draftPin = null;
+                  }),
                 ),
               ],
             ],
@@ -290,18 +284,19 @@ class _MapTabState extends State<MapTab> {
         ),
         if (selected != null)
           Positioned(
-            left: 12,
-            right: 12,
+            left: 16,
+            right: 16,
             bottom: 92 + MediaQuery.paddingOf(context).bottom,
             child: Card(
               child: Padding(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
+                        SpotThumbnail(place: selected, size: 64),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -312,49 +307,50 @@ class _MapTabState extends State<MapTab> {
                                 overflow: TextOverflow.ellipsis,
                                 style: textTheme.titleMedium,
                               ),
-                              const SizedBox(height: 2),
                               Text(
                                 [
                                   budgetLabels[selected.budgetTier] ?? 'Budget',
-                                  if (_distanceKm(selected) != null)
-                                    '${_distanceKm(selected)!.toStringAsFixed(1)} km away',
+                                  if (_distanceKm(selected) case final km?)
+                                    '${km.toStringAsFixed(1)} km away',
                                 ].join(' · '),
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: GoWhereColors.muted,
-                                ),
+                                style: textTheme.bodySmall,
                               ),
+                              if (widget.visitCounts[selected.id]
+                                  case final count?)
+                                Text(
+                                  'Visited by $count',
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: GoWhereColors.onSageTint,
+                                  ),
+                                )
+                              else
+                                Text(
+                                  widget.visitedPlaceIds.contains(selected.id)
+                                      ? 'Visited'
+                                      : 'Want to try',
+                                  style: textTheme.bodySmall,
+                                ),
                             ],
                           ),
                         ),
                         IconButton(
+                          tooltip: 'Close preview',
                           onPressed: () =>
-                              setState(() => _selectedPlace = null),
-                          icon: const Icon(Icons.close_rounded),
+                              setState(() => _selectedPlaceId = null),
+                          icon: const Icon(Icons.close_rounded, size: 18),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
                     Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        Expanded(
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              minimumSize: const Size(0, 42),
-                            ),
-                            onPressed: () => widget.onOpenSpot(selected),
-                            child: const Text('Details'),
-                          ),
+                        TextButton(
+                          onPressed: () => _openInMaps(selected),
+                          child: const Text('Maps'),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 42),
-                            ),
-                            onPressed: () => _openInMaps(selected),
-                            icon: const Icon(Icons.directions_outlined, size: 18),
-                            label: const Text('Maps'),
-                          ),
+                        TextButton(
+                          onPressed: () => widget.onOpenSpot(selected),
+                          child: const Text('Details →'),
                         ),
                       ],
                     ),
@@ -365,8 +361,8 @@ class _MapTabState extends State<MapTab> {
           )
         else if (_draftPin != null)
           Positioned(
-            left: 12,
-            right: 12,
+            left: 16,
+            right: 16,
             bottom: 92 + MediaQuery.paddingOf(context).bottom,
             child: Card(
               child: Padding(
@@ -404,8 +400,8 @@ class _MapTabState extends State<MapTab> {
           )
         else if (_showUnpinned && unpinned.isNotEmpty)
           Positioned(
-            left: 12,
-            right: 12,
+            left: 16,
+            right: 16,
             bottom: 92 + MediaQuery.paddingOf(context).bottom,
             child: Card(
               child: ConstrainedBox(
@@ -447,41 +443,60 @@ class _MapTabState extends State<MapTab> {
       ],
     );
   }
-}
 
-class _SpotPin extends StatelessWidget {
-  const _SpotPin({
-    required this.visited,
-    required this.selected,
-  });
-
-  final bool visited;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
+  Marker _marker(Place place, {required bool selected}) {
+    final visited = widget.visitedPlaceIds.contains(place.id);
     final color = visited ? GoWhereColors.sage : GoWhereColors.primary;
-    return Center(
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        width: selected ? 34 : 26,
-        height: selected ? 34 : 26,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 3),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x33000000),
-              blurRadius: 6,
-              offset: Offset(0, 2),
+    final icon = place.boardMode == BoardMode.eat
+        ? Icons.restaurant_rounded
+        : Icons.landscape_rounded;
+    return Marker(
+      point: LatLng(place.lat!, place.lng!),
+      width: selected ? 140 : 44,
+      height: 44,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() {
+          _draftPin = null;
+          _showUnpinned = false;
+          _selectedPlaceId = place.id;
+        }),
+        child: Center(
+          child: Container(
+            width: selected ? null : 34,
+            height: selected ? 40 : 34,
+            padding: EdgeInsets.symmetric(horizontal: selected ? 10 : 0),
+            decoration: BoxDecoration(
+              color: selected ? GoWhereColors.card : color,
+              borderRadius: BorderRadius.circular(GoWhereRadii.pill),
+              border: Border.all(
+                color: selected ? color : Colors.white,
+                width: 2,
+              ),
             ),
-          ],
-        ),
-        child: Icon(
-          visited ? Icons.check_rounded : Icons.place_rounded,
-          color: Colors.white,
-          size: selected ? 18 : 14,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: selected ? color : Colors.white, size: 16),
+                if (selected) ...[
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      place.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -503,29 +518,28 @@ class _FilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Row(
+    return TextButton(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(44, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        foregroundColor: selected
+            ? GoWhereColors.primaryActive
+            : GoWhereColors.ink,
+        backgroundColor: selected ? GoWhereColors.mist : Colors.transparent,
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      onPressed: onTap,
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (dotColor != null) ...[
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: dotColor,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 6),
+            Icon(Icons.circle, size: 7, color: dotColor),
+            const SizedBox(width: 4),
           ],
           Text(label),
         ],
       ),
-      selected: selected,
-      onSelected: (_) => onTap(),
-      showCheckmark: false,
-      backgroundColor: GoWhereColors.card,
-      selectedColor: GoWhereColors.mist,
     );
   }
 }

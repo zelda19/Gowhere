@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../models/workspace_models.dart';
 import '../theme/gowhere_theme.dart';
 
 class SlidingPillOption<T> {
@@ -21,13 +22,15 @@ class SlidingPillToggle<T> extends StatelessWidget {
     required this.options,
     required this.selected,
     required this.onChanged,
-    this.height = 40,
+    this.height = 44,
+    this.compact = false,
   });
 
   final List<SlidingPillOption<T>> options;
   final T selected;
   final ValueChanged<T> onChanged;
   final double height;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -35,28 +38,36 @@ class SlidingPillToggle<T> extends StatelessWidget {
     final selectedIndex = options
         .indexWhere((option) => option.value == selected)
         .clamp(0, options.length - 1);
-    final duration =
-        disableAnimations ? Duration.zero : const Duration(milliseconds: 180);
+    final duration = disableAnimations
+        ? Duration.zero
+        : const Duration(milliseconds: 100);
 
-    return Container(
+    final inset = compact ? 3.0 : 0.0;
+    return SizedBox(
       height: height,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: GoWhereColors.sand,
-        borderRadius: BorderRadius.circular(GoWhereRadii.pill),
-        border: Border.all(color: GoWhereColors.hairline),
-      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final segmentWidth = constraints.maxWidth / options.length;
+          final segmentWidth = (constraints.maxWidth - 6) / options.length;
           return Stack(
+            fit: StackFit.expand,
             children: [
+              Positioned.fill(
+                top: inset,
+                bottom: inset,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: GoWhereColors.sand,
+                    borderRadius: BorderRadius.circular(GoWhereRadii.pill),
+                    border: Border.all(color: GoWhereColors.hairline),
+                  ),
+                ),
+              ),
               AnimatedPositioned(
                 duration: duration,
                 curve: Curves.easeOutCubic,
-                left: segmentWidth * selectedIndex,
-                top: 0,
-                bottom: 0,
+                left: 3 + segmentWidth * selectedIndex,
+                top: inset + 3,
+                bottom: inset + 3,
                 width: segmentWidth,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -66,13 +77,6 @@ class SlidingPillToggle<T> extends StatelessWidget {
                       color: GoWhereColors.hairline,
                       width: 0.75,
                     ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x121C2029),
-                        blurRadius: 6,
-                        offset: Offset(0, 2),
-                      ),
-                    ],
                   ),
                 ),
               ),
@@ -238,6 +242,42 @@ class _PressableScaleState extends State<PressableScale> {
             : const Duration(milliseconds: 110),
         curve: Curves.easeOutCubic,
         child: widget.child,
+      ),
+    );
+  }
+}
+
+String dishVerdictLabel(String verdict) => switch (verdict) {
+  'loved' => 'Loved',
+  'skip' => 'Skip',
+  _ => 'Liked',
+};
+
+class DishVerdictPill extends StatelessWidget {
+  const DishVerdictPill({super.key, required this.dish});
+
+  final VisitDish dish;
+
+  @override
+  Widget build(BuildContext context) {
+    final (background, foreground) = switch (dish.verdict) {
+      'loved' => (GoWhereColors.sageTint, GoWhereColors.onSageTint),
+      'skip' => (GoWhereColors.redTint, GoWhereColors.onRedTint),
+      _ => (GoWhereColors.amberTint, GoWhereColors.onAmberTint),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(GoWhereRadii.pill),
+      ),
+      child: Text(
+        '${dish.name} · ${dishVerdictLabel(dish.verdict)}',
+        style: TextStyle(
+          color: foreground,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }

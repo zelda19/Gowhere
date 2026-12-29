@@ -36,46 +36,52 @@ class FloatingNavDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final duration =
-        disableAnimations ? Duration.zero : const Duration(milliseconds: 180);
+    final duration = disableAnimations
+        ? Duration.zero
+        : const Duration(milliseconds: 100);
 
     return SafeArea(
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Container(
-          height: 60,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          decoration: BoxDecoration(
-            color: GoWhereColors.card,
-            borderRadius: BorderRadius.circular(GoWhereRadii.pill),
-            border: Border.all(color: GoWhereColors.hairline),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x1A1C2029),
-                blurRadius: 20,
-                offset: Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              for (var i = 0; i < _items.length; i += 1)
-                Expanded(
-                  child: _DockDestination(
-                    spec: _items[i],
-                    selected: selectedIndex == i,
-                    duration: duration,
-                    onTap: () {
-                      if (selectedIndex != i) {
-                        HapticFeedback.selectionClick();
-                        onSelect(i);
-                      }
-                    },
-                  ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 54,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: BoxDecoration(
+                  color: GoWhereColors.card,
+                  borderRadius: BorderRadius.circular(GoWhereRadii.pill),
+                  border: Border.all(color: GoWhereColors.hairline),
+                  boxShadow: GoWhereTheme.ambientShadow,
                 ),
-              const SizedBox(width: 6),
-              Material(
+                child: Row(
+                  children: [
+                    for (var i = 0; i < _items.length; i++)
+                      Expanded(
+                        child: _DockDestination(
+                          spec: _items[i],
+                          selected: selectedIndex == i,
+                          duration: duration,
+                          onTap: () {
+                            if (selectedIndex == i) return;
+                            HapticFeedback.selectionClick();
+                            onSelect(i);
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            DecoratedBox(
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: GoWhereTheme.ambientShadow,
+              ),
+              child: Material(
                 color: onAddPressed == null
                     ? GoWhereColors.primaryDisabled
                     : GoWhereColors.primary,
@@ -88,22 +94,17 @@ class FloatingNavDock extends StatelessWidget {
                           HapticFeedback.lightImpact();
                           onAddPressed!();
                         },
-                  child: const SizedBox(
-                    width: 44,
-                    height: 44,
+                  child: const SizedBox.square(
+                    dimension: 52,
                     child: Tooltip(
                       message: 'Add spot',
-                      child: Icon(
-                        Icons.add_rounded,
-                        color: Colors.white,
-                        size: 24,
-                      ),
+                      child: Icon(Icons.add_rounded, color: Colors.white),
                     ),
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -133,7 +134,7 @@ class _DockDestination extends StatelessWidget {
           duration: duration,
           curve: Curves.easeOutCubic,
           height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 5),
           decoration: BoxDecoration(
             color: selected ? GoWhereColors.mist : Colors.transparent,
             borderRadius: BorderRadius.circular(GoWhereRadii.pill),
@@ -144,7 +145,7 @@ class _DockDestination extends StatelessWidget {
             children: [
               Icon(
                 selected ? spec.selectedIcon : spec.icon,
-                size: 20,
+                size: 16,
                 color: selected ? GoWhereColors.primary : GoWhereColors.muted,
               ),
               const SizedBox(width: 5),
@@ -154,9 +155,10 @@ class _DockDestination extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color:
-                        selected ? GoWhereColors.primary : GoWhereColors.muted,
-                    fontSize: 12.5,
+                    color: selected
+                        ? GoWhereColors.primary
+                        : GoWhereColors.muted,
+                    fontSize: 12,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                   ),
                 ),

@@ -29,6 +29,7 @@ Future<Member?> showMemberPickerSheet({
 }) {
   return showModalBottomSheet<Member>(
     context: context,
+    sheetAnimationStyle: GoWhereTheme.sheetAnimation(context),
     isScrollControlled: true,
     isDismissible: canClose,
     enableDrag: canClose,

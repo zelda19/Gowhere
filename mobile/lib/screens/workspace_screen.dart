@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../config/app_env.dart';
-import '../config/constants.dart';
 import '../models/workspace_models.dart';
 import '../services/gowhere_api.dart';
 import '../services/local_store.dart';
@@ -150,9 +149,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if (!mounted) return;
       if (!silent) {
         if (_payload != null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(e.message)),
-          );
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(e.message)));
         }
         setState(() {
           _error = e.message;
@@ -253,17 +251,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         workspace: payload.workspace,
         members: payload.members,
         places: payload.places.where((p) => p.id != deletedId).toList(),
-        placeVisits:
-            payload.placeVisits.where((v) => v.placeId != deletedId).toList(),
+        placeVisits: payload.placeVisits
+            .where((v) => v.placeId != deletedId)
+            .toList(),
         outings: payload.outings,
         rsvps: payload.rsvps,
         votes: payload.votes.where((v) => v.placeId != deletedId).toList(),
       );
       setState(() => _payload = nextPayload);
       _updateCacheSilently(nextPayload);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Spot deleted.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Spot deleted.')));
       return;
     }
 
@@ -301,9 +299,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _updateCacheSilently(nextPayload);
 
     if (result.warning != null && result.warning!.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result.warning!)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result.warning!)));
     }
   }
 
@@ -340,10 +337,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       members: payload.members,
       places: payload.places,
       placeVisits: payload.placeVisits,
-      outings: [
-        outing,
-        ...payload.outings.where((o) => o.id != outing.id),
-      ],
+      outings: [outing, ...payload.outings.where((o) => o.id != outing.id)],
       rsvps: payload.rsvps,
       votes: payload.votes,
     );
@@ -364,8 +358,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       rsvps: [
         rsvp,
         ...payload.rsvps.where(
-          (r) =>
-              !(r.outingId == rsvp.outingId && r.memberId == rsvp.memberId),
+          (r) => !(r.outingId == rsvp.outingId && r.memberId == rsvp.memberId),
         ),
       ],
       votes: payload.votes,
@@ -385,9 +378,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
     final remaining = payload.votes
         .where(
-          (v) => !(v.outingId == outingId &&
-              v.placeId == placeId &&
-              v.memberId == memberId),
+          (v) =>
+              !(v.outingId == outingId &&
+                  v.placeId == placeId &&
+                  v.memberId == memberId),
         )
         .toList();
     if (vote != null) {
@@ -483,9 +477,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     } on ApiException catch (e) {
       if (!mounted) return;
       _applyVoteUpdate(outing.id, place.id, member.id, previousVote);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
       _pendingVotePlaceIds.remove(place.id);
     }
@@ -539,8 +532,27 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final payload = _payload;
     if (member == null || payload == null || !mounted) return;
 
-    final visitsForPlace =
-        payload.placeVisits.where((v) => v.placeId == place.id).toList();
+    final visitsForPlace = payload.placeVisits
+        .where((v) => v.placeId == place.id)
+        .toList();
+
+    final outing = activeOutingForMode(payload.outings, place.boardMode);
+    SpotVoteState? voteState() {
+      final current = _payload;
+      if (current == null || outing == null) return null;
+      final active = activeOutingForMode(current.outings, place.boardMode);
+      if (active?.id != outing.id || active?.status != 'open') return null;
+      final votes = current.votes.where(
+        (vote) =>
+            vote.outingId == outing.id &&
+            vote.placeId == place.id &&
+            vote.voteType == 'up',
+      );
+      return (
+        upvoted: votes.any((vote) => vote.memberId == member.id),
+        count: votes.length,
+      );
+    }
 
     final action = await showSpotDetailSheet(
       context: context,
@@ -549,6 +561,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       activeMember: member,
       members: payload.members,
       visits: visitsForPlace,
+      vote: voteState(),
+      onVote: outing == null
+          ? null
+          : () async {
+              final current = voteState();
+              if (current == null) return null;
+              await _toggleCardUpvote(outing, place, current.upvoted);
+              return voteState();
+            },
       api: widget.api,
     );
 
@@ -573,8 +594,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   List<String> _availableTags(List<Place> modePlaces) {
-    final presets = presetTags[_mode.value] ?? const <String>[];
-    final tags = <String>{...presets};
+    final tags = <String>{};
     for (final place in modePlaces) {
       for (final tag in place.tags) {
         tags.add(tag.toLowerCase());
@@ -592,6 +612,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       appBar: AppBar(
         backgroundColor: GoWhereColors.canvas,
         surfaceTintColor: Colors.transparent,
+        titleSpacing: 0,
         title: Text(
           payload?.workspace.name ?? 'GoWhere',
           style: textTheme.titleLarge,
@@ -605,7 +626,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 onTap: () => _openMemberPicker(canClose: true),
                 borderRadius: BorderRadius.circular(GoWhereRadii.pill),
                 child: Container(
-                  constraints: const BoxConstraints(minHeight: 40),
+                  constraints: const BoxConstraints(minHeight: 44),
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
                     color: GoWhereColors.mist,
@@ -624,7 +645,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                         child: Text(
                           _activeMember!.displayName.isNotEmpty
                               ? _activeMember!.displayName.characters.first
-                                  .toUpperCase()
+                                    .toUpperCase()
                               : '?',
                           style: const TextStyle(
                             color: Colors.white,
@@ -635,7 +656,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       ),
                       const SizedBox(width: 6),
                       ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 90),
+                        constraints: const BoxConstraints(maxWidth: 64),
                         child: Text(
                           _activeMember!.displayName,
                           overflow: TextOverflow.ellipsis,
@@ -702,14 +723,29 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
 
     final payload = _payload!;
-    final modePlaces =
-        payload.places.where((p) => p.boardMode == _mode).toList();
+    final modePlaces = payload.places
+        .where((p) => p.boardMode == _mode)
+        .toList();
     final membersById = {for (final m in payload.members) m.id: m};
     final myMemberId = _activeMember?.id;
     final myVisitsByPlaceId = <String, PlaceVisit>{};
     final visitedMembersByPlaceId = <String, List<Member>>{};
     final seenMemberByPlaceId = <String, Set<String>>{};
+    final ratingTotals = <String, ({int sum, int count})>{};
+    final dishNamesByPlaceId = <String, Set<String>>{};
     for (final v in payload.placeVisits) {
+      if (v.rating case final rating? when rating > 0) {
+        final total = ratingTotals[v.placeId];
+        ratingTotals[v.placeId] = (
+          sum: (total?.sum ?? 0) + rating,
+          count: (total?.count ?? 0) + 1,
+        );
+      }
+      if (v.dishes.isNotEmpty) {
+        dishNamesByPlaceId
+            .putIfAbsent(v.placeId, () => {})
+            .addAll(v.dishes.map((dish) => dish.name));
+      }
       if (myMemberId != null && v.memberId == myMemberId) {
         myVisitsByPlaceId[v.placeId] = v;
       }
@@ -725,15 +761,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
     final activeOuting = activeOutingForMode(payload.outings, _mode);
     final isOpenOuting = activeOuting != null && activeOuting.status == 'open';
-    final showOutingPill = activeOuting != null &&
+    final showOutingPill =
+        activeOuting != null &&
         (activeOuting.status == 'open' || activeOuting.status == 'locked');
     final upvotesByPlaceId = <String, int>{};
     final myUpvotedPlaceIds = <String>{};
     if (isOpenOuting) {
       for (final v in payload.votes) {
         if (v.outingId == activeOuting.id && v.voteType == 'up') {
-          upvotesByPlaceId[v.placeId] =
-              (upvotesByPlaceId[v.placeId] ?? 0) + 1;
+          upvotesByPlaceId[v.placeId] = (upvotesByPlaceId[v.placeId] ?? 0) + 1;
           if (myMemberId != null && v.memberId == myMemberId) {
             myUpvotedPlaceIds.add(v.placeId);
           }
@@ -744,8 +780,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final goingCount = activeOuting == null
         ? 0
         : payload.rsvps
-            .where((r) => r.outingId == activeOuting.id && r.status == 'going')
-            .length;
+              .where(
+                (r) => r.outingId == activeOuting.id && r.status == 'going',
+              )
+              .length;
     final remainingVotes = activeOuting != null && myMemberId != null
         ? remainingVotesForMember(
             outing: activeOuting,
@@ -765,12 +803,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
     var attendingRsvps = const <Rsvp>[];
     if (isOpenOuting) {
-      final outingRsvps =
-          payload.rsvps.where((r) => r.outingId == activeOuting.id).toList();
+      final outingRsvps = payload.rsvps
+          .where((r) => r.outingId == activeOuting.id)
+          .toList();
       attendingRsvps = outingRsvps.where((r) => r.status == 'going').toList();
       if (attendingRsvps.isEmpty) {
-        attendingRsvps =
-            outingRsvps.where((r) => r.status == 'maybe').toList();
+        attendingRsvps = outingRsvps.where((r) => r.status == 'maybe').toList();
       }
     }
     final attendingMemberIds = {for (final r in attendingRsvps) r.memberId};
@@ -787,11 +825,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       visitedPlaceIds: myVisited,
       groupVisitedPlaceIds: groupVisitedPlaceIds,
       groupBudgetCap: groupBudgetCap,
+      dishNamesByPlaceId: dishNamesByPlaceId,
     );
-    final countText = _filters.hasActiveFilters
-        ? '${filtered.length} of ${modePlaces.length} saved · ${_mode.label}'
-        : '${modePlaces.length} saved · ${_mode.label}';
-    final boardBottomPadding = showOutingPill ? 148.0 : 104.0;
+    final boardBottomPadding =
+        (showOutingPill ? 152.0 : 112.0) + MediaQuery.paddingOf(context).bottom;
 
     final boardTab = RefreshIndicator(
       color: GoWhereColors.primary,
@@ -804,43 +841,32 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SlidingPillToggle<BoardMode>(
-                    options: const [
-                      SlidingPillOption(
-                        value: BoardMode.eat,
-                        label: 'Eat',
-                        icon: Icons.restaurant_rounded,
-                      ),
-                      SlidingPillOption(
-                        value: BoardMode.trip,
-                        label: 'Trip',
-                        icon: Icons.landscape_rounded,
-                      ),
-                    ],
-                    selected: _mode,
-                    onChanged: (next) => setState(() => _mode = next),
-                  ),
-                  const SizedBox(height: 10),
-                  FilterBar(
-                    mode: _mode,
-                    filters: _filters,
-                    availableTags: _availableTags(modePlaces),
-                    searchController: _searchController,
-                    showGroupFit: attendingMemberIds.isNotEmpty,
-                    onChanged: (next) => setState(() => _filters = next),
-                  ),
-                  const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          countText,
-                          style: textTheme.bodyMedium?.copyWith(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 144),
+                            child: SlidingPillToggle<BoardMode>(
+                              compact: true,
+                              options: const [
+                                SlidingPillOption(
+                                  value: BoardMode.eat,
+                                  label: 'Eat',
+                                ),
+                                SlidingPillOption(
+                                  value: BoardMode.trip,
+                                  label: 'Trip',
+                                ),
+                              ],
+                              selected: _mode,
+                              onChanged: (next) => setState(() => _mode = next),
+                            ),
                           ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       if (activeOuting == null) ...[
                         _CompactActionPill(
                           icon: Icons.groups_outlined,
@@ -851,12 +877,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       ],
                       _CompactActionPill(
                         icon: Icons.casino_outlined,
-                        label: 'Pick for Me',
+                        label: 'Spin',
                         onTap: filtered.isEmpty
                             ? null
                             : () => _openSpinner(filtered),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  FilterBar(
+                    mode: _mode,
+                    filters: _filters,
+                    availableTags: _availableTags(modePlaces),
+                    searchController: _searchController,
+                    showGroupFit: attendingMemberIds.isNotEmpty,
+                    onChanged: (next) => setState(() => _filters = next),
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -907,25 +942,29 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 itemCount: filtered.length,
                 itemBuilder: (context, index) {
                   final place = filtered[index];
+                  final rating = ratingTotals[place.id];
                   final upvotes = upvotesByPlaceId[place.id] ?? 0;
                   final isUpvotedByMe = myUpvotedPlaceIds.contains(place.id);
                   return Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.only(bottom: 8),
                     child: PlaceCard(
                       place: place,
                       myVisit: myVisitsByPlaceId[place.id],
                       visitedByMembers:
                           visitedMembersByPlaceId[place.id] ?? const [],
                       onTap: () => _openSpotDetail(place),
+                      averageRating: rating == null
+                          ? null
+                          : rating.sum / rating.count,
                       showVotePill: isOpenOuting,
                       upvoteCount: upvotes,
                       isUpvotedByMe: isUpvotedByMe,
                       onToggleUpvote: isOpenOuting
                           ? () => _toggleCardUpvote(
-                                activeOuting,
-                                place,
-                                isUpvotedByMe,
-                              )
+                              activeOuting,
+                              place,
+                              isUpvotedByMe,
+                            )
                           : null,
                     ),
                   );
@@ -939,6 +978,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final mapTab = MapTab(
       places: modePlaces,
       visitedPlaceIds: myVisited,
+      visitCounts: visitedMembersByPlaceId.map(
+        (id, members) => MapEntry(id, members.length),
+      ),
       onOpenSpot: _openSpotDetail,
       onAddAtPin: (lat, lng) =>
           _openPlaceForm(initialLat: lat, initialLng: lng),
@@ -969,7 +1011,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           Positioned(
             left: 16,
             right: 16,
-            bottom: 84,
+            bottom: 76,
             child: SafeArea(
               top: false,
               child: OutingFloatingPill(
@@ -1015,16 +1057,16 @@ class _CompactActionPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
-    return Material(
-      color: GoWhereColors.card,
+    return InkWell(
       borderRadius: BorderRadius.circular(GoWhereRadii.pill),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(GoWhereRadii.pill),
-        onTap: onTap,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
         child: Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
+            color: GoWhereColors.card,
             borderRadius: BorderRadius.circular(GoWhereRadii.pill),
             border: Border.all(color: GoWhereColors.hairline),
           ),

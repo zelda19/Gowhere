@@ -16,16 +16,48 @@ class GoWhereColors {
   static const Color muted = Color(0xFF5E6678);
   static const Color hairline = Color(0xFFE5E0D8);
 
+  static const Color sageTint = Color(0xFFE8F5EE);
+  static const Color amberTint = Color(0xFFFEF3C7);
+  static const Color redTint = Color(0xFFFDECEC);
+  static const Color onSageTint = Color(0xFF145C3A);
+  static const Color onAmberTint = Color(0xFF92400E);
+  static const Color onRedTint = Color(0xFF991B1B);
+
   static const Color sage = Color(0xFF1E8E5A);
   static const Color star = Color(0xFFD97706);
   static const Color error = Color(0xFFC83E37);
 }
 
 class GoWhereRadii {
-  static const double button = 8;
-  static const double card = 14;
-  static const double sheet = 20;
+  static const double button = 12;
+  static const double thumb = 12;
+  static const double card = 16;
+  static const double sheet = 24;
   static const double pill = 9999;
+}
+
+class GoWhereTheme {
+  static TextStyle monoStyle({
+    double fontSize = 12,
+    Color color = GoWhereColors.muted,
+  }) => GoogleFonts.jetBrainsMono(
+    fontSize: fontSize,
+    color: color,
+    fontWeight: FontWeight.w500,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+
+  static const ambientShadow = [
+    BoxShadow(color: Color(0x141C2029), offset: Offset(0, 4), blurRadius: 16),
+  ];
+
+  static AnimationStyle sheetAnimation(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context)
+      ? AnimationStyle.noAnimation
+      : const AnimationStyle(
+          duration: Duration(milliseconds: 240),
+          reverseDuration: Duration(milliseconds: 150),
+        );
 }
 
 ThemeData buildGoWhereTheme() {
@@ -63,7 +95,10 @@ ThemeData buildGoWhereTheme() {
       headlineLarge: displayStyle.copyWith(fontSize: 28),
       headlineMedium: displayStyle.copyWith(fontSize: 24),
       titleLarge: displayStyle.copyWith(fontSize: 20),
-      titleMedium: bodyStyle.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
+      titleMedium: bodyStyle.copyWith(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+      ),
       bodyLarge: bodyStyle.copyWith(fontSize: 16),
       bodyMedium: bodyStyle.copyWith(fontSize: 14, color: GoWhereColors.muted),
       bodySmall: bodyStyle.copyWith(fontSize: 12, color: GoWhereColors.muted),

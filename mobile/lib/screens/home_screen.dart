@@ -5,14 +5,11 @@ import '../services/gowhere_api.dart';
 import '../services/local_store.dart';
 import '../theme/gowhere_theme.dart';
 import '../utils/share_intent.dart';
+import '../widgets/editorial_ui.dart';
 import 'workspace_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({
-    super.key,
-    required this.api,
-    required this.localStore,
-  });
+  const HomeScreen({super.key, required this.api, required this.localStore});
 
   final GoWhereApi api;
   final LocalStore localStore;
@@ -28,6 +25,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final ShareIntentBridge _shareIntentBridge = ShareIntentBridge();
 
   List<RecentBoard> _recentBoards = const [];
+  bool _joinSelected = false;
   bool _creating = false;
   String? _createError;
   String? _joinError;
@@ -79,15 +77,13 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     if (boards.length == 1) {
-      await _openWorkspace(
-        boards.first.shareCode,
-        initialSharedSpot: draft,
-      );
+      await _openWorkspace(boards.first.shareCode, initialSharedSpot: draft);
       return;
     }
 
     final picked = await showModalBottomSheet<RecentBoard>(
       context: context,
+      sheetAnimationStyle: GoWhereTheme.sheetAnimation(context),
       backgroundColor: GoWhereColors.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -120,10 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (picked != null && mounted) {
-      await _openWorkspace(
-        picked.shareCode,
-        initialSharedSpot: draft,
-      );
+      await _openWorkspace(picked.shareCode, initialSharedSpot: draft);
     }
   }
 
@@ -200,21 +193,27 @@ class _HomeScreenState extends State<HomeScreen> {
     String shareCode, {
     SharedSpotDraft? initialSharedSpot,
   }) async {
+    final page = WorkspaceScreen(
+      shareCode: shareCode,
+      api: widget.api,
+      localStore: widget.localStore,
+      initialSharedSpot: initialSharedSpot,
+    );
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => WorkspaceScreen(
-          shareCode: shareCode,
-          api: widget.api,
-          localStore: widget.localStore,
-          initialSharedSpot: initialSharedSpot,
-        ),
-      ),
+      MediaQuery.disableAnimationsOf(context)
+          ? PageRouteBuilder<void>(
+              pageBuilder: (_, _, _) => page,
+              transitionDuration: Duration.zero,
+              reverseTransitionDuration: Duration.zero,
+            )
+          : MaterialPageRoute<void>(builder: (_) => page),
     );
     await _loadRecentBoards();
   }
 
-  InputDecoration _inputDecoration(String hint) {
+  InputDecoration _inputDecoration(String label, String hint) {
     return InputDecoration(
+      labelText: label,
       hintText: hint,
       filled: true,
       fillColor: GoWhereColors.canvas,
@@ -234,171 +233,204 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  String? _relativeTime(String timestamp) {
+    final visitedAt = DateTime.tryParse(timestamp);
+    if (visitedAt == null) return null;
+    final elapsed = DateTime.now().difference(visitedAt);
+    if (elapsed.inDays > 0) return '${elapsed.inDays}d ago';
+    if (elapsed.inHours > 0) return '${elapsed.inHours}h ago';
+    if (elapsed.inMinutes > 0) return '${elapsed.inMinutes}m ago';
+    return 'Just now';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
+    final text = Theme.of(context).textTheme;
+    final hasRecent = _recentBoards.isNotEmpty;
+    final error = _joinSelected ? _joinError : _createError;
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+            padding: const EdgeInsets.fromLTRB(16, 24, 16, 28),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: const BoxDecoration(
-                          color: GoWhereColors.mist,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.location_on_rounded,
-                          color: GoWhereColors.primary,
-                          size: 22,
+                      const CircleAvatar(
+                        radius: 18,
+                        backgroundColor: GoWhereColors.mist,
+                        child: Icon(
+                          Icons.explore_outlined,
+                          size: 20,
+                          color: GoWhereColors.primaryActive,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Text('GoWhere', style: textTheme.headlineMedium),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text('GoWhere', style: text.headlineMedium),
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: GoWhereColors.sand,
+                          borderRadius: BorderRadius.circular(
+                            GoWhereRadii.pill,
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          child: Text('No login needed', style: text.bodySmall),
+                        ),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 24),
                   Text(
-                    "Can't decide where to go?",
-                    style: textTheme.headlineLarge,
+                    hasRecent
+                        ? 'Pick up where you left off.'
+                        : "Can't decide where to go?",
+                    style: text.headlineLarge,
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Share a link, pick your name, filter what matters, and go.',
-                    style: textTheme.bodyMedium?.copyWith(
-                      fontSize: 15,
-                      height: 1.45,
-                    ),
+                    hasRecent
+                        ? 'Shared boards and solo diaries, ready in one tap.'
+                        : 'Save spots for yourself or share a board with friends.',
+                    style: text.bodyMedium,
                   ),
-                  const SizedBox(height: 22),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text('Create Board', style: textTheme.titleLarge),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _boardNameController,
-                            textInputAction: TextInputAction.next,
-                            decoration: _inputDecoration(
-                              'e.g. Weekend Food Spots',
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _memberNameController,
-                            textInputAction: TextInputAction.done,
-                            onSubmitted: (_) =>
-                                _creating ? null : _createBoard(),
-                            decoration: _inputDecoration('Your name'),
-                          ),
-                          if (_createError != null) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              _createError!,
-                              style: const TextStyle(
-                                color: GoWhereColors.error,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 14),
-                          ElevatedButton(
-                            onPressed: _creating ? null : _createBoard,
-                            child: _creating
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Text('Create Board'),
-                          ),
-                        ],
-                      ),
+                  if (hasRecent) ...[
+                    const SizedBox(height: 24),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Recent boards', style: text.titleMedium),
+                        Text(
+                          '${_recentBoards.length} active',
+                          style: GoWhereTheme.monoStyle(),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text('Join a Board', style: textTheme.titleLarge),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _joinController,
-                            textInputAction: TextInputAction.go,
-                            onSubmitted: (_) => _joinBoard(),
-                            decoration: _inputDecoration(
-                              'Paste /w/... link or share code',
-                            ),
-                          ),
-                          if (_joinError != null) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              _joinError!,
-                              style: const TextStyle(
-                                color: GoWhereColors.error,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 12),
-                          OutlinedButton(
-                            onPressed: _joinBoard,
-                            child: const Text('Open Board'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (_recentBoards.isNotEmpty) ...[
-                    const SizedBox(height: 22),
-                    Text('Recent Boards', style: textTheme.titleLarge),
                     const SizedBox(height: 10),
                     for (final board in _recentBoards) ...[
                       Card(
+                        clipBehavior: Clip.antiAlias,
                         child: ListTile(
-                          minTileHeight: 56,
+                          minTileHeight: 64,
                           onTap: () => _openWorkspace(board.shareCode),
-                          title: Text(
-                            board.name,
-                            style: textTheme.titleMedium,
-                          ),
+                          title: Text(board.name, style: text.titleMedium),
                           subtitle: Text(
-                            board.memberName.isNotEmpty
-                                ? 'as ${board.memberName} · ${board.shareCode}'
-                                : board.shareCode,
-                            style: textTheme.bodySmall,
+                            [
+                              if (board.memberName.isNotEmpty)
+                                'as ${board.memberName}',
+                              ?_relativeTime(board.visitedAt),
+                            ].join(' · '),
+                            style: text.bodySmall,
                           ),
-                          trailing: const Icon(
-                            Icons.chevron_right_rounded,
-                            color: GoWhereColors.muted,
-                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
                         ),
                       ),
                       const SizedBox(height: 8),
                     ],
                   ],
+                  const SizedBox(height: 20),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SlidingPillToggle<bool>(
+                            height: 52,
+                            options: const [
+                              SlidingPillOption(
+                                value: false,
+                                label: 'Create Board',
+                              ),
+                              SlidingPillOption(
+                                value: true,
+                                label: 'Join Code',
+                              ),
+                            ],
+                            selected: _joinSelected,
+                            onChanged: (join) =>
+                                setState(() => _joinSelected = join),
+                          ),
+                          const SizedBox(height: 16),
+                          if (_joinSelected)
+                            TextField(
+                              key: const ValueKey('join-code'),
+                              controller: _joinController,
+                              textInputAction: TextInputAction.go,
+                              onSubmitted: (_) => _joinBoard(),
+                              decoration: _inputDecoration(
+                                'Board link or code',
+                                'Paste /w/... link or share code',
+                              ),
+                            )
+                          else ...[
+                            TextField(
+                              key: const ValueKey('board-name'),
+                              controller: _boardNameController,
+                              textInputAction: TextInputAction.next,
+                              decoration: _inputDecoration(
+                                'Board name',
+                                'e.g. Weekend Food Spots',
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _memberNameController,
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) {
+                                if (!_creating) _createBoard();
+                              },
+                              decoration: _inputDecoration(
+                                'Your name',
+                                'Your name',
+                              ),
+                            ),
+                          ],
+                          if (error != null) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              error,
+                              style: text.bodySmall?.copyWith(
+                                color: GoWhereColors.error,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: _joinSelected
+                                ? _joinBoard
+                                : (_creating ? null : _createBoard),
+                            child: !_joinSelected && _creating
+                                ? const SizedBox.square(
+                                    dimension: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Text(
+                                    _joinSelected
+                                        ? 'Open Board'
+                                        : 'Create & Open Board',
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),

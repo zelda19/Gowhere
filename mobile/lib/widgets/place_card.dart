@@ -13,6 +13,7 @@ class PlaceCard extends StatelessWidget {
     required this.myVisit,
     required this.onTap,
     this.visitedByMembers = const [],
+    this.averageRating,
     this.showVotePill = false,
     this.upvoteCount = 0,
     this.isUpvotedByMe = false,
@@ -23,6 +24,7 @@ class PlaceCard extends StatelessWidget {
   final PlaceVisit? myVisit;
   final VoidCallback onTap;
   final List<Member> visitedByMembers;
+  final double? averageRating;
   final bool showVotePill;
   final int upvoteCount;
   final bool isUpvotedByMe;
@@ -30,13 +32,16 @@ class PlaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final budgetText = budgetLabels[place.budgetTier] ?? 'Budget';
-    final badge = _buildBadge();
-    final hasPhoto = place.imageUrl != null && place.imageUrl!.isNotEmpty;
-    final metadataParts = <String>[
-      if (place.estCostPhp != null) '~${place.estCostPhp} PHP/person',
-      if (place.tags.isNotEmpty) place.tags.join(' · '),
+    final text = Theme.of(context).textTheme;
+    final budget = budgetLabels[place.budgetTier] ?? 'Budget';
+    final visited = visitedByMembers.isNotEmpty || myVisit != null;
+    final area = place.address?.split(',').first.trim();
+    final metadata = [
+      if (area != null && area.isNotEmpty) area,
+      if (area == null || area.isEmpty)
+        if (place.tags.isNotEmpty) place.tags.first,
+      budget,
+      if (averageRating != null) '★ ${averageRating!.toStringAsFixed(1)}',
     ];
 
     return RepaintBoundary(
@@ -45,314 +50,179 @@ class PlaceCard extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AspectRatio(
-                  aspectRatio: 4 / 3,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      _buildPhoto(context, hasPhoto),
-                      if (hasPhoto)
-                        const IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                stops: [0.55, 1.0],
-                                colors: [
-                                  Colors.transparent,
-                                  Color(0x451C2029),
-                                ],
-                              ),
-                            ),
-                          ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  SpotThumbnail(place: place, size: 76),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          place.name,
+                          style: text.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      Positioned(
-                        top: 10,
-                        left: 10,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: badge.backgroundColor,
-                            borderRadius:
-                                BorderRadius.circular(GoWhereRadii.pill),
-                            border: Border.all(color: GoWhereColors.hairline),
-                          ),
-                          child: Text(
-                            badge.label,
-                            style: TextStyle(
-                              color: badge.textColor,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+                        const SizedBox(height: 4),
+                        Text(
+                          metadata.join(' · '),
+                          style: text.bodySmall,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      if (visitedByMembers.isNotEmpty)
-                        Positioned(
-                          right: 10,
-                          bottom: 10,
-                          child: _VisitedAvatarStack(
-                            members: visitedByMembers,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              place.name,
-                              style: textTheme.titleLarge?.copyWith(fontSize: 19),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: GoWhereColors.sand,
-                              borderRadius:
-                                  BorderRadius.circular(GoWhereRadii.pill),
-                            ),
-                            child: Text(
-                              budgetText,
-                              softWrap: false,
-                              overflow: TextOverflow.visible,
-                              style: const TextStyle(
-                                color: GoWhereColors.ink,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (showVotePill || metadataParts.isNotEmpty) ...[
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 4),
                         Row(
                           children: [
-                            Expanded(
-                              child: metadataParts.isNotEmpty
-                                  ? Text(
-                                      metadataParts.join(' · '),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: GoWhereColors.muted,
-                                        fontSize: 13,
-                                      ),
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                            if (showVotePill) ...[
-                              const SizedBox(width: 8),
-                              InkWell(
-                                onTap: onToggleUpvote,
-                                borderRadius:
-                                    BorderRadius.circular(GoWhereRadii.pill),
-                                child: Container(
-                                  constraints:
-                                      const BoxConstraints(minHeight: 32),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isUpvotedByMe
-                                        ? GoWhereColors.primary
-                                        : GoWhereColors.mist,
-                                    borderRadius: BorderRadius.circular(
-                                      GoWhereRadii.pill,
-                                    ),
-                                    border: Border.all(
-                                      color: isUpvotedByMe
-                                          ? GoWhereColors.primary
-                                          : GoWhereColors.hairline,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    '▲ $upvoteCount',
-                                    style: TextStyle(
-                                      color: isUpvotedByMe
-                                          ? Colors.white
-                                          : GoWhereColors.ink,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
+                            if (visitedByMembers.isNotEmpty)
+                              _VisitedAvatarStack(members: visitedByMembers)
+                            else
+                              Icon(
+                                Icons.circle,
+                                size: 8,
+                                color: visited
+                                    ? GoWhereColors.sage
+                                    : GoWhereColors.primary,
+                              ),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                visited
+                                    ? 'Visited by ${visitedByMembers.isEmpty ? 1 : visitedByMembers.length}'
+                                    : [
+                                        'Want to try',
+                                        if (place.tags.isNotEmpty)
+                                          place.tags.first
+                                        else if (place.estCostPhp != null)
+                                          'PHP ${place.estCostPhp}',
+                                      ].join(' · '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: visited
+                                      ? GoWhereColors.onSageTint
+                                      : GoWhereColors.muted,
                                 ),
                               ),
-                            ],
+                            ),
                           ],
                         ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  if (showVotePill)
+                    Tooltip(
+                      message: isUpvotedByMe ? 'Remove upvote' : 'Upvote',
+                      child: OutlinedButton(
+                        onPressed: onToggleUpvote,
+                        style: OutlinedButton.styleFrom(
+                          fixedSize: const Size(44, 50),
+                          minimumSize: const Size(44, 50),
+                          padding: EdgeInsets.zero,
+                          backgroundColor: isUpvotedByMe
+                              ? GoWhereColors.mist
+                              : GoWhereColors.card,
+                          foregroundColor: isUpvotedByMe
+                              ? GoWhereColors.primaryActive
+                              : GoWhereColors.ink,
+                          side: BorderSide(
+                            color: isUpvotedByMe
+                                ? GoWhereColors.primary
+                                : GoWhereColors.hairline,
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.arrow_drop_up_rounded, size: 20),
+                            Text(
+                              '$upvoteCount',
+                              style: GoWhereTheme.monoStyle(
+                                color: isUpvotedByMe
+                                    ? GoWhereColors.primaryActive
+                                    : GoWhereColors.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: GoWhereColors.muted,
+                    ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildPhoto(BuildContext context, bool hasPhoto) {
-    if (!hasPhoto) {
-      return MonogramStamp(
-        name: place.name,
-        mode: place.boardMode,
-      );
-    }
-    return Image.network(
-      place.imageUrl!,
-      fit: BoxFit.cover,
-      cacheWidth: 900,
-      gaplessPlayback: true,
-      errorBuilder: (_, _, _) => MonogramStamp(
-        name: place.name,
-        mode: place.boardMode,
+class SpotThumbnail extends StatelessWidget {
+  const SpotThumbnail({super.key, required this.place, required this.size});
+
+  final Place place;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = MonogramStamp(name: place.name, mode: place.boardMode);
+    final url = place.imageUrl;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(GoWhereRadii.thumb),
+      child: SizedBox.square(
+        dimension: size,
+        child: url == null || url.isEmpty
+            ? fallback
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                cacheWidth: 240,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => fallback,
+                frameBuilder: (_, child, frame, syncLoaded) =>
+                    frame != null || syncLoaded ? child : fallback,
+              ),
       ),
-      loadingBuilder: (context, child, progress) {
-        if (progress == null) return child;
-        return MonogramStamp(
-          name: place.name,
-          mode: place.boardMode,
-        );
-      },
-    );
-  }
-
-  _BadgeSpec _buildBadge() {
-    final visit = myVisit;
-    if (visit != null) {
-      if (visit.rating != null && visit.rating! > 0) {
-        return _BadgeSpec(
-          label: '★ ${visit.rating}/5',
-          backgroundColor: GoWhereColors.card,
-          textColor: GoWhereColors.star,
-        );
-      }
-      return const _BadgeSpec(
-        label: 'Visited ✓',
-        backgroundColor: GoWhereColors.card,
-        textColor: GoWhereColors.sage,
-      );
-    }
-    return const _BadgeSpec(
-      label: 'Want to try',
-      backgroundColor: GoWhereColors.card,
-      textColor: GoWhereColors.ink,
     );
   }
 }
 
 class MonogramStamp extends StatelessWidget {
-  const MonogramStamp({
-    super.key,
-    required this.name,
-    required this.mode,
-  });
+  const MonogramStamp({super.key, required this.name, required this.mode});
 
   final String name;
   final BoardMode mode;
 
-  static const List<_StampPalette> _palettes = [
-    _StampPalette(
-      bg: GoWhereColors.mist,
-      border: Color(0xFFC8D7F4),
-      fg: GoWhereColors.primary,
-    ),
-    _StampPalette(
-      bg: Color(0xFFEAF5EF),
-      border: Color(0xFFBFDDC9),
-      fg: GoWhereColors.sage,
-    ),
-    _StampPalette(
-      bg: GoWhereColors.sand,
-      border: Color(0xFFDCD3C6),
-      fg: GoWhereColors.ink,
-    ),
-    _StampPalette(
-      bg: Color(0xFFFCF3E3),
-      border: Color(0xFFEED7AD),
-      fg: GoWhereColors.star,
-    ),
-  ];
-
   @override
   Widget build(BuildContext context) {
-    final trimmed = name.trim();
-    final letter =
-        trimmed.isNotEmpty ? trimmed.characters.first.toUpperCase() : '?';
-    var hash = 0;
-    for (final code in trimmed.codeUnits) {
-      hash = (hash * 31 + code) & 0x7FFFFFFF;
-    }
-    final palette = _palettes[hash % _palettes.length];
-    final icon = mode == BoardMode.trip
-        ? Icons.landscape_rounded
-        : Icons.restaurant_rounded;
-    final serifStyle = Theme.of(context).textTheme.displayMedium;
-
+    final words = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .toList();
+    final initials = words.isEmpty
+        ? '?'
+        : words.length == 1
+        ? words.first.characters.take(2).toString()
+        : words.take(2).map((word) => word.characters.first).join();
+    final isTrip = mode == BoardMode.trip;
     return ColoredBox(
-      color: palette.bg,
+      color: isTrip ? GoWhereColors.sand : GoWhereColors.mist,
       child: Center(
-        child: Container(
-          width: 96,
-          height: 96,
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: GoWhereColors.canvas.withValues(alpha: 0.72),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: palette.border, width: 1.2),
-          ),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(
-                color: palette.border.withValues(alpha: 0.85),
-                width: 1,
-              ),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  letter,
-                  style: serifStyle?.copyWith(
-                    color: palette.fg,
-                    fontSize: 34,
-                    height: 1.0,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Icon(
-                  icon,
-                  size: 14,
-                  color: palette.fg.withValues(alpha: 0.72),
-                ),
-              ],
-            ),
+        child: Text(
+          initials.toUpperCase(),
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            color: isTrip ? GoWhereColors.ink : GoWhereColors.primaryActive,
           ),
         ),
       ),
@@ -368,9 +238,9 @@ class _VisitedAvatarStack extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final visible = members.take(3).toList();
-    const double radius = 10;
+    const double radius = 7;
     const double diameter = radius * 2 + 3; // includes 1.5px white ring
-    const double step = 14;
+    const double step = 11;
     final width = diameter + (visible.length - 1) * step;
 
     return SizedBox(
@@ -399,7 +269,7 @@ class _VisitedAvatarStack extends StatelessWidget {
                         : '?',
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 9.5,
+                      fontSize: 8,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -410,28 +280,4 @@ class _VisitedAvatarStack extends StatelessWidget {
       ),
     );
   }
-}
-
-class _StampPalette {
-  const _StampPalette({
-    required this.bg,
-    required this.border,
-    required this.fg,
-  });
-
-  final Color bg;
-  final Color border;
-  final Color fg;
-}
-
-class _BadgeSpec {
-  const _BadgeSpec({
-    required this.label,
-    required this.backgroundColor,
-    required this.textColor,
-  });
-
-  final String label;
-  final Color backgroundColor;
-  final Color textColor;
 }

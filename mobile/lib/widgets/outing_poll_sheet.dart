@@ -34,6 +34,7 @@ Future<OutingPollAction?> showOutingPollSheet({
 }) {
   return showModalBottomSheet<OutingPollAction>(
     context: context,
+    sheetAnimationStyle: GoWhereTheme.sheetAnimation(context),
     isScrollControlled: true,
     backgroundColor: GoWhereColors.card,
     shape: const RoundedRectangleBorder(

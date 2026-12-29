@@ -50,8 +50,28 @@ class _DiaryTabState extends State<DiaryTab> {
       everyone: _everyone,
     );
 
+    final bottomPadding = 112 + MediaQuery.paddingOf(context).bottom;
+    final visitCounts = <String, int>{};
+    final tagCounts = <String, int>{};
+    int? estimatedSpend;
+    for (final entry in stats.entries) {
+      visitCounts.update(
+        entry.place.name,
+        (count) => count + 1,
+        ifAbsent: () => 1,
+      );
+      for (final tag in entry.place.tags) {
+        tagCounts.update(tag, (count) => count + 1, ifAbsent: () => 1);
+      }
+      if (entry.place.estCostPhp case final cost?) {
+        estimatedSpend = (estimatedSpend ?? 0) + cost;
+      }
+    }
+    final topTag = _mostFrequent(tagCounts);
+    final mostVisited = _mostFrequent(visitCounts);
+
     final avgText = stats.averageRating != null
-        ? '${stats.averageRating!.toStringAsFixed(1)} ★'
+        ? '★ ${stats.averageRating!.toStringAsFixed(1)}'
         : '—';
 
     return CustomScrollView(
@@ -73,6 +93,9 @@ class _DiaryTabState extends State<DiaryTab> {
                 const SizedBox(height: 14),
                 _BillOutSummaryCard(
                   modeLabel: widget.mode.label.toUpperCase(),
+                  estimatedSpend: estimatedSpend,
+                  footerLabel: topTag == null ? 'Most visited' : 'Top tag',
+                  footerValue: topTag ?? mostVisited,
                   visitedCount: stats.visitedCount,
                   avgText: avgText,
                   wantToTryCount: stats.wantToTryCount,
@@ -89,28 +112,12 @@ class _DiaryTabState extends State<DiaryTab> {
                 ),
                 if (stats.topFavorites.isNotEmpty) ...[
                   const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Text('Top Favorites', style: textTheme.titleLarge),
-                      const Spacer(),
-                      Text(
-                        'TOP ${stats.topFavorites.length}',
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
-                          color: GoWhereColors.muted,
-                        ),
-                      ),
-                    ],
-                  ),
+                  Text('Top 4 Favorites', style: textTheme.titleLarge),
                   const SizedBox(height: 10),
                   SizedBox(
-                    height: 184,
+                    height: 162,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
-                      physics: const PageScrollPhysics(),
                       itemCount: stats.topFavorites.length,
                       separatorBuilder: (_, _) => const SizedBox(width: 10),
                       itemBuilder: (context, index) {
@@ -118,7 +125,6 @@ class _DiaryTabState extends State<DiaryTab> {
                         final photo =
                             entry.visit.photoUrl ?? entry.place.imageUrl;
                         return _PolaroidFavoriteCard(
-                          rank: index + 1,
                           entry: entry,
                           photoUrl: photo,
                           onTap: () => widget.onOpenSpot(entry.place),
@@ -136,7 +142,7 @@ class _DiaryTabState extends State<DiaryTab> {
         ),
         if (stats.entries.isEmpty)
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
+            padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPadding),
             sliver: SliverToBoxAdapter(
               child: Card(
                 child: Padding(
@@ -169,7 +175,7 @@ class _DiaryTabState extends State<DiaryTab> {
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
+            padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPadding),
             sliver: SliverList.builder(
               itemCount: stats.entries.length,
               itemBuilder: (context, index) {
@@ -188,12 +194,27 @@ class _DiaryTabState extends State<DiaryTab> {
   }
 }
 
+String? _mostFrequent(Map<String, int> counts) {
+  String? best;
+  var bestCount = 0;
+  for (final entry in counts.entries) {
+    if (entry.value > bestCount) {
+      best = entry.key;
+      bestCount = entry.value;
+    }
+  }
+  return best;
+}
+
 class _BillOutSummaryCard extends StatelessWidget {
   const _BillOutSummaryCard({
     required this.modeLabel,
     required this.visitedCount,
     required this.avgText,
     required this.wantToTryCount,
+    required this.estimatedSpend,
+    required this.footerLabel,
+    required this.footerValue,
     required this.onShare,
   });
 
@@ -201,89 +222,103 @@ class _BillOutSummaryCard extends StatelessWidget {
   final int visitedCount;
   final String avgText;
   final int wantToTryCount;
+  final int? estimatedSpend;
+  final String footerLabel;
+  final String? footerValue;
   final VoidCallback onShare;
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
+    final text = Theme.of(context).textTheme;
+    final localizations = MaterialLocalizations.of(context);
+    final monthLabel = localizations
+        .formatMonthYear(DateTime.now())
+        .toUpperCase();
     return Card(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
         child: Column(
           children: [
-            IntrinsicHeight(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _BillMetric(
-                      label: 'Visited',
-                      value: '$visitedCount',
-                      valueColor: GoWhereColors.sage,
-                      textTheme: textTheme,
-                    ),
-                  ),
-                  const VerticalDivider(
-                    width: 1,
-                    thickness: 1,
-                    color: GoWhereColors.hairline,
-                  ),
-                  Expanded(
-                    child: _BillMetric(
-                      label: 'Avg ★',
-                      value: avgText,
-                      valueColor: GoWhereColors.star,
-                      textTheme: textTheme,
-                    ),
-                  ),
-                  const VerticalDivider(
-                    width: 1,
-                    thickness: 1,
-                    color: GoWhereColors.hairline,
-                  ),
-                  Expanded(
-                    child: _BillMetric(
-                      label: 'Want to try',
-                      value: '$wantToTryCount',
-                      valueColor: GoWhereColors.primary,
-                      textTheme: textTheme,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            const DashedDivider(),
-            const SizedBox(height: 6),
             Row(
               children: [
-                const SizedBox(width: 32),
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      'BILL OUT · $modeLabel DIARY',
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.1,
-                        color: GoWhereColors.muted,
-                      ),
-                    ),
+                Expanded(child: Text('Bill Out', style: text.titleLarge)),
+                Flexible(
+                  child: Text(
+                    '$monthLabel · $modeLabel',
+                    textAlign: TextAlign.end,
+                    style: GoWhereTheme.monoStyle(fontSize: 10),
                   ),
                 ),
                 IconButton(
-                  visualDensity: VisualDensity.compact,
                   tooltip: 'Share diary card',
                   onPressed: onShare,
                   icon: const Icon(
                     Icons.ios_share_rounded,
-                    size: 16,
+                    size: 18,
                     color: GoWhereColors.primary,
                   ),
                 ),
               ],
             ),
+            const DashedDivider(),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _BillMetric(
+                    label: 'Visited',
+                    value: '$visitedCount spots',
+                  ),
+                ),
+                Expanded(
+                  child: _BillMetric(label: 'Avg rating', value: avgText),
+                ),
+                Expanded(
+                  child: _BillMetric(
+                    label: estimatedSpend == null
+                        ? 'Want to try'
+                        : 'Est. spend',
+                    value: estimatedSpend == null
+                        ? '$wantToTryCount'
+                        : 'PHP ${localizations.formatDecimal(estimatedSpend!)}',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const DashedDivider(),
+            if (footerValue != null) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(child: Text(footerLabel, style: text.bodySmall)),
+                  Flexible(
+                    flex: 2,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: GoWhereColors.sageTint,
+                        borderRadius: BorderRadius.circular(GoWhereRadii.pill),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          footerValue!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodySmall?.copyWith(
+                            color: GoWhereColors.onSageTint,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -292,169 +327,76 @@ class _BillOutSummaryCard extends StatelessWidget {
 }
 
 class _BillMetric extends StatelessWidget {
-  const _BillMetric({
-    required this.label,
-    required this.value,
-    required this.valueColor,
-    required this.textTheme,
-  });
+  const _BillMetric({required this.label, required this.value});
 
   final String label;
   final String value;
-  final Color valueColor;
-  final TextTheme textTheme;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Column(
-        children: [
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: textTheme.headlineMedium?.copyWith(
-              fontSize: 22,
-              color: valueColor,
-              height: 1.1,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 11.5,
-              color: GoWhereColors.muted,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(height: 4),
+        Text(value, style: GoWhereTheme.monoStyle(color: GoWhereColors.ink)),
+      ],
     );
   }
 }
 
 class _PolaroidFavoriteCard extends StatelessWidget {
   const _PolaroidFavoriteCard({
-    required this.rank,
     required this.entry,
     required this.photoUrl,
     required this.onTap,
   });
 
-  final int rank;
   final DiaryEntry entry;
   final String? photoUrl;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final rankColor = rank == 1 ? GoWhereColors.primary : GoWhereColors.ink;
-
+    final text = Theme.of(context).textTheme;
     return SizedBox(
-      width: 148,
+      width: 144,
       child: PressableScale(
-        child: Container(
-          decoration: BoxDecoration(
-            color: GoWhereColors.card,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: GoWhereColors.hairline),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x121C2029),
-                blurRadius: 10,
-                offset: Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            _MiniPhoto(
-                              url: photoUrl,
-                              mode: entry.place.boardMode,
-                            ),
-                            Positioned(
-                              left: 6,
-                              top: 6,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: rankColor,
-                                  borderRadius: BorderRadius.circular(
-                                    GoWhereRadii.pill,
-                                  ),
-                                ),
-                                child: Text(
-                                  '#$rank',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              right: 6,
-                              bottom: 6,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2.5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: GoWhereColors.card,
-                                  borderRadius: BorderRadius.circular(
-                                    GoWhereRadii.pill,
-                                  ),
-                                ),
-                                child: Text(
-                                  '★ ${entry.visit.rating}',
-                                  style: const TextStyle(
-                                    color: GoWhereColors.star,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+        child: Card(
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(GoWhereRadii.thumb),
+                      child: _MiniPhoto(
+                        url: photoUrl,
+                        mode: entry.place.boardMode,
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
-                      child: Text(
-                        entry.place.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleLarge?.copyWith(fontSize: 14),
-                      ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    entry.place.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleMedium?.copyWith(fontSize: 14),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '★ ${entry.visit.rating!.toStringAsFixed(1)} · ${budgetLabels[entry.place.budgetTier] ?? 'Budget'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoWhereTheme.monoStyle(
+                      color: GoWhereColors.onSageTint,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -494,112 +436,60 @@ class _ReceiptTimelineCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        entry.visit.visitedAt.toUpperCase(),
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.7,
-                          color: GoWhereColors.muted,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (showMember)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: GoWhereColors.sage.withValues(alpha: 0.12),
-                            borderRadius:
-                                BorderRadius.circular(GoWhereRadii.pill),
-                          ),
-                          child: Text(
-                            memberName,
-                            style: const TextStyle(
-                              color: GoWhereColors.sage,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 9),
-                  const DashedDivider(),
-                  const SizedBox(height: 11),
-                  Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius:
-                            BorderRadius.circular(GoWhereRadii.button),
-                        child: SizedBox(
-                          width: 58,
-                          height: 58,
-                          child: _MiniPhoto(
-                            url: entry.visit.photoUrl ?? entry.place.imageUrl,
-                            mode: entry.place.boardMode,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              entry.place.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleLarge?.copyWith(
-                                fontSize: 18,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Row(
-                              children: [
-                                Text(
-                                  budgetLabels[entry.place.budgetTier] ??
-                                      'Budget',
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: GoWhereColors.muted,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                if (entry.visit.rating != null) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: GoWhereColors.star
-                                          .withValues(alpha: 0.12),
-                                      borderRadius: BorderRadius.circular(
-                                        GoWhereRadii.pill,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      '★ ${entry.visit.rating}/5',
-                                      style: const TextStyle(
-                                        color: GoWhereColors.star,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
+                        child: Text(
+                          entry.place.name,
+                          style: textTheme.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      if (entry.place.estCostPhp case final cost?) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          'PHP ${MaterialLocalizations.of(context).formatDecimal(cost)}',
+                          style: GoWhereTheme.monoStyle(
+                            color: GoWhereColors.ink,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
+                  const SizedBox(height: 3),
+                  Text(
+                    [
+                      if (DateTime.tryParse(entry.visit.visitedAt)
+                          case final date?)
+                        MaterialLocalizations.of(context)
+                            .formatShortDate(date.toLocal())
+                      else
+                        entry.visit.visitedAt,
+                      if (entry.place.address case final address?
+                          when address.trim().isNotEmpty)
+                        address.split(',').first.trim(),
+                      if (showMember) memberName,
+                      if (entry.visit.rating case final rating?) '★ $rating',
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodySmall,
+                  ),
+                  if (entry.visit.photoUrl case final photo?
+                      when photo.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(GoWhereRadii.thumb),
+                      child: SizedBox.square(
+                        dimension: 56,
+                        child: _MiniPhoto(
+                          url: photo,
+                          mode: entry.place.boardMode,
+                        ),
+                      ),
+                    ),
+                  ],
                   if (entry.visit.reviewNote != null &&
                       entry.visit.reviewNote!.isNotEmpty) ...[
                     const SizedBox(height: 10),
@@ -617,7 +507,7 @@ class _ReceiptTimelineCard extends StatelessWidget {
                       runSpacing: 6,
                       children: [
                         for (final dish in entry.visit.dishes)
-                          _DishVerdictPill(dish: dish),
+                          DishVerdictPill(dish: dish),
                       ],
                     ),
                   ],
@@ -631,54 +521,8 @@ class _ReceiptTimelineCard extends StatelessWidget {
   }
 }
 
-class _DishVerdictPill extends StatelessWidget {
-  const _DishVerdictPill({required this.dish});
-
-  final VisitDish dish;
-
-  @override
-  Widget build(BuildContext context) {
-    final (bg, fg, prefix) = switch (dish.verdict) {
-      'loved' => (
-          GoWhereColors.sage.withValues(alpha: 0.12),
-          GoWhereColors.sage,
-          '♥',
-        ),
-      'skip' => (
-          GoWhereColors.sand,
-          GoWhereColors.muted,
-          '×',
-        ),
-      _ => (
-          GoWhereColors.mist,
-          GoWhereColors.primary,
-          '✓',
-        ),
-    };
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(GoWhereRadii.pill),
-      ),
-      child: Text(
-        '$prefix ${dish.name}',
-        style: TextStyle(
-          color: fg,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-}
-
 class _MiniPhoto extends StatelessWidget {
-  const _MiniPhoto({
-    required this.url,
-    required this.mode,
-  });
+  const _MiniPhoto({required this.url, required this.mode});
 
   final String? url;
   final BoardMode mode;
