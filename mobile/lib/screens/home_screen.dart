@@ -152,6 +152,7 @@ class _HomeScreenState extends State<HomeScreen> {
         StoredMemberSession(
           workspaceId: result.workspace.id,
           memberId: result.member.id,
+          sessionToken: result.sessionToken,
         ),
       );
       await widget.localStore.upsertRecentBoard(
@@ -165,7 +166,10 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       _boardNameController.clear();
       _memberNameController.clear();
-      await _openWorkspace(result.workspace.shareCode);
+      await _openWorkspace(
+        result.workspace.shareCode,
+        initialRecoveryCode: result.recoveryCode,
+      );
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _createError = e.message);
@@ -192,12 +196,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openWorkspace(
     String shareCode, {
     SharedSpotDraft? initialSharedSpot,
+    String? initialRecoveryCode,
   }) async {
     final page = WorkspaceScreen(
       shareCode: shareCode,
       api: widget.api,
       localStore: widget.localStore,
       initialSharedSpot: initialSharedSpot,
+      initialRecoveryCode: initialRecoveryCode,
     );
     await Navigator.of(context).push(
       MediaQuery.disableAnimationsOf(context)
@@ -209,6 +215,15 @@ class _HomeScreenState extends State<HomeScreen> {
           : MaterialPageRoute<void>(builder: (_) => page),
     );
     await _loadRecentBoards();
+  }
+
+  Future<void> _forgetRecentBoard(RecentBoard board) async {
+    await widget.localStore.forgetBoard(board.shareCode);
+    await _loadRecentBoards();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Forgot ${board.name} on this device.')),
+    );
   }
 
   InputDecoration _inputDecoration(String label, String hint) {
@@ -332,7 +347,21 @@ class _HomeScreenState extends State<HomeScreen> {
                             ].join(' · '),
                             style: text.bodySmall,
                           ),
-                          trailing: const Icon(Icons.chevron_right_rounded),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Forget board',
+                                onPressed: () => _forgetRecentBoard(board),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 19,
+                                  color: GoWhereColors.muted,
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right_rounded),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 8),

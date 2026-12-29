@@ -116,16 +116,21 @@ void main() {
       late String capturedContentType;
       late String capturedBody;
 
+      late String capturedAuth;
       final client = MockClient.streaming((request, bodyStream) async {
         capturedPath = request.url.path;
         capturedMethod = request.method;
         capturedContentType = request.headers['content-type'] ?? '';
+        capturedAuth = request.headers['authorization'] ?? '';
         final bytes = await bodyStream.toBytes();
         capturedBody = utf8.decode(bytes, allowMalformed: true);
         return http.StreamedResponse(
           Stream.value(
             utf8.encode(
-              jsonEncode({'url': 'https://cdn.example.test/photo.jpg'}),
+              jsonEncode({
+                'url': 'https://cdn.example.test/photo.jpg',
+                'ref': 'storage://place-photos/ws-1/photo.jpg',
+              }),
             ),
           ),
           201,
@@ -134,9 +139,9 @@ void main() {
       });
 
       final api = GoWhereApi(client: client, baseUrl: 'https://example.test');
-      final url = await api.uploadPhoto(
+      final uploaded = await api.uploadPhoto(
         shareCode: 'abc12345',
-        memberId: '11111111-1111-1111-1111-111111111111',
+        sessionToken: 'tok-test-12345678901234567890',
         bytes: const [255, 216, 255, 224],
         filename: 'ramen.jpg',
         mimeType: 'image/jpeg',
@@ -145,11 +150,11 @@ void main() {
       expect(capturedMethod, 'POST');
       expect(capturedPath, '/api/workspaces/abc12345/upload');
       expect(capturedContentType, contains('multipart/form-data'));
-      expect(capturedBody, contains('name="member_id"'));
-      expect(capturedBody, contains('11111111-1111-1111-1111-111111111111'));
+      expect(capturedAuth, 'Bearer tok-test-12345678901234567890');
       expect(capturedBody, contains('name="file"'));
       expect(capturedBody.toLowerCase(), contains('content-type: image/jpeg'));
-      expect(url, 'https://cdn.example.test/photo.jpg');
+      expect(uploaded.signedUrl, 'https://cdn.example.test/photo.jpg');
+      expect(uploaded.storageRef, 'storage://place-photos/ws-1/photo.jpg');
     });
 
     test('setPlaceVisit includes photo_url when visited', () async {

@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.GradleException
 
 plugins {
     id("com.android.application")
@@ -8,9 +9,38 @@ plugins {
 
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
-val hasReleaseKeystore = keystorePropertiesFile.exists()
-if (hasReleaseKeystore) {
+val requiredSigningKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+
+val missingSigningReason: String? = if (!keystorePropertiesFile.exists()) {
+    "mobile/android/key.properties is missing."
+} else {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+    val missingKeys = requiredSigningKeys.filter {
+        keystoreProperties.getProperty(it).isNullOrBlank()
+    }
+    if (missingKeys.isNotEmpty()) {
+        "mobile/android/key.properties is missing required key(s): ${missingKeys.joinToString(", ")}."
+    } else {
+        val storePath = keystoreProperties.getProperty("storeFile")
+        val resolvedStore = file(storePath)
+        if (!resolvedStore.exists()) {
+            "Release keystore file not found: $storePath"
+        } else {
+            null
+        }
+    }
+}
+
+val hasReleaseKeystore = missingSigningReason == null
+val isReleaseBuildRequested = gradle.startParameter.taskNames.any { task ->
+    task.contains("Release", ignoreCase = true)
+}
+
+if (isReleaseBuildRequested && !hasReleaseKeystore) {
+    throw GradleException(
+        "Release signing is required and debug signing fallback is disabled. " +
+            "$missingSigningReason Configure mobile/android/key.properties before building a release artifact."
+    )
 }
 
 android {
@@ -24,16 +54,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "app.gowhere.gowhere_mobile"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -43,7 +66,7 @@ android {
             create("release") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = keystoreProperties.getProperty("storeFile")?.let { file(it) }
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
                 storePassword = keystoreProperties.getProperty("storePassword")
             }
         }
@@ -51,10 +74,8 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
     }

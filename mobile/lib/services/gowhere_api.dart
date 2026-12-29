@@ -2,30 +2,61 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
 import '../config/app_env.dart';
 import '../models/workspace_models.dart';
+import '../utils/external_url_policy.dart';
 
 class ApiException implements Exception {
-  const ApiException(this.message, {this.statusCode});
+  const ApiException(this.message, {this.statusCode, this.isTimeout = false});
 
   final String message;
   final int? statusCode;
+  final bool isTimeout;
 
   @override
   String toString() => message;
+}
+
+class UnauthorizedException extends ApiException {
+  const UnauthorizedException([
+    super.message = 'Session expired. Please sign in again.',
+  ]) : super(statusCode: 401);
+}
+
+class MalformedResponseException extends ApiException {
+  const MalformedResponseException([
+    super.message = 'Received an unexpected response from server.',
+  ]);
+}
+
+class AuthSessionResult {
+  const AuthSessionResult({
+    required this.member,
+    this.sessionToken,
+    this.recoveryCode,
+  });
+
+  final Member member;
+  final String? sessionToken;
+  final String? recoveryCode;
 }
 
 class CreateWorkspaceResult {
   const CreateWorkspaceResult({
     required this.workspace,
     required this.member,
+    this.sessionToken,
+    this.recoveryCode,
   });
 
   final Workspace workspace;
   final Member member;
+  final String? sessionToken;
+  final String? recoveryCode;
 }
 
 class GoWhereApi {
@@ -33,12 +64,33 @@ class GoWhereApi {
     http.Client? client,
     String? baseUrl,
     this.timeout = const Duration(seconds: 15),
-  })  : _client = client ?? http.Client(),
-        baseUrl = (baseUrl ?? AppEnv.apiBaseUrl).replaceAll(RegExp(r'/+$'), '');
+    bool allowInsecureLocalhost = kDebugMode,
+  }) : _client = client ?? http.Client(),
+       baseUrl = ExternalUrlPolicy.validateApiBaseUrl(
+         baseUrl ?? AppEnv.apiBaseUrl,
+         allowInsecureLocalhost: allowInsecureLocalhost,
+       );
 
   final http.Client _client;
   final String baseUrl;
   final Duration timeout;
+
+  Map<String, dynamic> _decodeObject(String raw) {
+    if (raw.isEmpty) return const {};
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const MalformedResponseException();
+    }
+    return decoded;
+  }
+
+  Map<String, dynamic> _requireObject(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value is! Map<String, dynamic>) {
+      throw const MalformedResponseException();
+    }
+    return value;
+  }
 
   Future<CreateWorkspaceResult> createWorkspace({
     required String name,
@@ -47,24 +99,27 @@ class GoWhereApi {
     final json = await _send(
       'POST',
       '/api/workspaces',
-      body: {
-        'name': name.trim(),
-        'displayName': displayName.trim(),
-      },
+      body: {'name': name.trim(), 'displayName': displayName.trim()},
     );
     return CreateWorkspaceResult(
-      workspace: Workspace.fromJson(json['workspace'] as Map<String, dynamic>),
-      member: Member.fromJson(json['member'] as Map<String, dynamic>),
+      workspace: Workspace.fromJson(_requireObject(json, 'workspace')),
+      member: Member.fromJson(_requireObject(json, 'member')),
+      sessionToken: json['session_token'] as String?,
+      recoveryCode: json['recovery_code'] as String?,
     );
   }
 
   Future<WorkspacePayload> fetchWorkspace(String shareCode) async {
     final encoded = Uri.encodeComponent(shareCode);
     final json = await _send('GET', '/api/workspaces/$encoded');
-    return WorkspacePayload.fromJson(json);
+    try {
+      return WorkspacePayload.fromJson(json);
+    } on TypeError {
+      throw const MalformedResponseException();
+    }
   }
 
-  Future<Member> joinWorkspace({
+  Future<AuthSessionResult> joinWorkspace({
     required String shareCode,
     required String displayName,
   }) async {
@@ -72,19 +127,77 @@ class GoWhereApi {
     final json = await _send(
       'POST',
       '/api/workspaces/$encoded/members',
-      body: {
-        'displayName': displayName.trim(),
-      },
+      body: {'displayName': displayName.trim()},
     );
     final memberMap = json['member'] is Map<String, dynamic>
         ? json['member'] as Map<String, dynamic>
         : json;
-    return Member.fromJson(memberMap);
+    return AuthSessionResult(
+      member: Member.fromJson(memberMap),
+      sessionToken: json['session_token'] as String?,
+      recoveryCode: json['recovery_code'] as String?,
+    );
+  }
+
+  Future<AuthSessionResult> claimMember({
+    required String shareCode,
+    required String memberId,
+    String? recoveryCode,
+    bool legacyClaim = false,
+  }) async {
+    final encoded = Uri.encodeComponent(shareCode);
+    final json = await _send(
+      'POST',
+      '/api/workspaces/$encoded/members/claim',
+      body: {
+        'memberId': memberId,
+        if (legacyClaim) 'legacyClaim': true,
+        if (!legacyClaim && recoveryCode != null)
+          'recoveryCode': recoveryCode.trim(),
+      },
+    );
+    return AuthSessionResult(
+      member: Member.fromJson(_requireObject(json, 'member')),
+      sessionToken: json['session_token'] as String?,
+      recoveryCode: json['recovery_code'] as String?,
+    );
+  }
+
+  Future<String> rotateRecoveryCode({
+    required String shareCode,
+    required String? sessionToken,
+    bool revokeOthers = true,
+  }) async {
+    final encoded = Uri.encodeComponent(shareCode);
+    final json = await _send(
+      'POST',
+      '/api/workspaces/$encoded/members/rotate-recovery',
+      sessionToken: sessionToken,
+      body: {'revokeOthers': revokeOthers},
+    );
+    final code = json['recovery_code'] as String?;
+    if (code == null || code.isEmpty) {
+      throw const MalformedResponseException();
+    }
+    return code;
+  }
+
+  Future<void> revokeCurrentSession({
+    required String shareCode,
+    required String? sessionToken,
+  }) async {
+    final encoded = Uri.encodeComponent(shareCode);
+    await _send(
+      'DELETE',
+      '/api/workspaces/$encoded/sessions/current',
+      sessionToken: sessionToken,
+    );
   }
 
   Future<({Place place, PlaceVisit? visit, String? warning})> createPlace({
     required String shareCode,
-    required String addedBy,
+    String? sessionToken,
+    String? addedBy,
     required BoardMode boardMode,
     required String name,
     required int budgetTier,
@@ -107,8 +220,9 @@ class GoWhereApi {
     final json = await _send(
       'POST',
       '/api/workspaces/$encoded/places',
+      sessionToken: sessionToken,
       body: {
-        'added_by': addedBy,
+        'added_by': ?addedBy,
         'board_mode': boardMode.value,
         'name': name.trim(),
         'budget_tier': budgetTier,
@@ -126,13 +240,15 @@ class GoWhereApi {
         if (markVisited && reviewNote != null)
           'review_note': _nullIfBlank(reviewNote),
         if (markVisited && dishes.isNotEmpty)
-          'dishes':
-              dishes.map((d) => {'name': d.name, 'verdict': d.verdict}).toList(),
-        if (markVisited && photoUrl != null) 'photo_url': _nullIfBlank(photoUrl),
+          'dishes': dishes
+              .map((d) => {'name': d.name, 'verdict': d.verdict})
+              .toList(),
+        if (markVisited && photoUrl != null)
+          'photo_url': _nullIfBlank(photoUrl),
       },
     );
     return (
-      place: Place.fromJson(json['place'] as Map<String, dynamic>),
+      place: Place.fromJson(_requireObject(json, 'place')),
       visit: json['visit'] is Map<String, dynamic>
           ? PlaceVisit.fromJson(json['visit'] as Map<String, dynamic>)
           : null,
@@ -143,7 +259,8 @@ class GoWhereApi {
   Future<Place> updatePlace({
     required String shareCode,
     required String placeId,
-    required String memberId,
+    String? sessionToken,
+    String? memberId,
     required BoardMode boardMode,
     required String name,
     required int budgetTier,
@@ -162,8 +279,9 @@ class GoWhereApi {
     final json = await _send(
       'PATCH',
       '/api/workspaces/$encodedCode/places/$encodedId',
+      sessionToken: sessionToken,
       body: {
-        'member_id': memberId,
+        'member_id': ?memberId,
         'board_mode': boardMode.value,
         'name': name.trim(),
         'budget_tier': budgetTier,
@@ -178,20 +296,22 @@ class GoWhereApi {
         'lng': lng,
       },
     );
-    return Place.fromJson(json['place'] as Map<String, dynamic>);
+    return Place.fromJson(_requireObject(json, 'place'));
   }
 
   Future<String> deletePlace({
     required String shareCode,
     required String placeId,
-    required String memberId,
+    String? sessionToken,
+    String? memberId,
   }) async {
     final encodedCode = Uri.encodeComponent(shareCode);
     final encodedId = Uri.encodeComponent(placeId);
     final json = await _send(
       'DELETE',
       '/api/workspaces/$encodedCode/places/$encodedId',
-      body: {'member_id': memberId},
+      sessionToken: sessionToken,
+      body: {'member_id': ?memberId},
     );
     return (json['deletedId'] as String?) ?? placeId;
   }
@@ -199,7 +319,8 @@ class GoWhereApi {
   Future<PlaceVisit?> setPlaceVisit({
     required String shareCode,
     required String placeId,
-    required String memberId,
+    String? sessionToken,
+    String? memberId,
     required bool visited,
     int? rating,
     String? reviewNote,
@@ -211,8 +332,9 @@ class GoWhereApi {
     final json = await _send(
       'POST',
       '/api/workspaces/$encodedCode/places/$encodedId/visit',
+      sessionToken: sessionToken,
       body: {
-        'member_id': memberId,
+        'member_id': ?memberId,
         'visited': visited,
         'rating': visited ? rating : null,
         'review_note': visited ? _nullIfBlank(reviewNote) : null,
@@ -227,9 +349,9 @@ class GoWhereApi {
         : null;
   }
 
-  Future<String> uploadPhoto({
+  Future<({String signedUrl, String storageRef})> uploadPhoto({
     required String shareCode,
-    required String memberId,
+    String? sessionToken,
     required List<int> bytes,
     required String filename,
     required String mimeType,
@@ -238,7 +360,6 @@ class GoWhereApi {
     final uri = Uri.parse('$baseUrl/api/workspaces/$encodedCode/upload');
     final request = http.MultipartRequest('POST', uri)
       ..headers['Accept'] = 'application/json'
-      ..fields['member_id'] = memberId
       ..files.add(
         http.MultipartFile.fromBytes(
           'file',
@@ -247,43 +368,72 @@ class GoWhereApi {
           contentType: MediaType.parse(mimeType),
         ),
       );
+    if (sessionToken != null && sessionToken.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $sessionToken';
+    }
 
     try {
-      final streamed = await _client.send(request).timeout(timeout);
-      final response = await http.Response.fromStream(streamed);
-      Map<String, dynamic> decoded = const {};
-      if (response.body.isNotEmpty) {
-        final raw = jsonDecode(response.body);
-        if (raw is Map<String, dynamic>) {
-          decoded = raw;
-        }
+      final response = await (() async {
+        final streamed = await _client.send(request);
+        return http.Response.fromStream(streamed);
+      })().timeout(timeout);
+      final decoded = _decodeObject(response.body);
+      if (response.statusCode == 401) {
+        throw UnauthorizedException(
+          decoded['error'] as String? ??
+              'Session expired. Please sign in again.',
+        );
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        final errorMsg = decoded['error'] as String? ??
+        final errorMsg =
+            decoded['error'] as String? ??
             _defaultErrorForStatus(response.statusCode);
         throw ApiException(errorMsg, statusCode: response.statusCode);
       }
       final url = decoded['url'] as String?;
-      if (url == null || url.isEmpty) {
-        throw const ApiException('Server did not return a photo URL.');
+      final ref = decoded['ref'] as String?;
+      if (url == null ||
+          url.isEmpty ||
+          ExternalUrlPolicy.validateImageUrl(url) == null) {
+        throw const MalformedResponseException(
+          'Server returned an invalid photo URL.',
+        );
       }
-      return url;
+      return (signedUrl: url, storageRef: ref ?? url);
     } on ApiException {
       rethrow;
     } on TimeoutException {
-      throw const ApiException('Upload timed out. Please try again.');
+      throw const ApiException(
+        'Upload timed out. Please try again.',
+        isTimeout: true,
+      );
     } on SocketException {
       throw const ApiException('No internet connection. Check your network.');
     } on FormatException {
-      throw const ApiException('Received an unexpected response from server.');
+      throw const MalformedResponseException();
     } catch (_) {
       throw const ApiException('Could not upload photo. Please try again.');
     }
   }
 
+  Future<void> deleteUploadedPhoto({
+    required String shareCode,
+    required String storageRef,
+    String? sessionToken,
+  }) async {
+    final encodedCode = Uri.encodeComponent(shareCode);
+    await _send(
+      'DELETE',
+      '/api/workspaces/$encodedCode/upload',
+      sessionToken: sessionToken,
+      body: {'ref': storageRef},
+    );
+  }
+
   Future<Outing> createOuting({
     required String shareCode,
-    required String memberId,
+    String? sessionToken,
+    String? memberId,
     required String title,
     required BoardMode boardMode,
     int maxVotesPerMember = 3,
@@ -296,8 +446,9 @@ class GoWhereApi {
     final json = await _send(
       'POST',
       '/api/workspaces/$encoded/outings',
+      sessionToken: sessionToken,
       body: {
-        'member_id': memberId,
+        'member_id': ?memberId,
         'title': title.trim(),
         'board_mode': boardMode.value,
         'max_votes_per_member': maxVotesPerMember,
@@ -307,13 +458,14 @@ class GoWhereApi {
         'planned_date': _nullIfBlank(plannedDate),
       },
     );
-    return Outing.fromJson(json['outing'] as Map<String, dynamic>);
+    return Outing.fromJson(_requireObject(json, 'outing'));
   }
 
   Future<Outing> updateOuting({
     required String shareCode,
     required String outingId,
-    required String memberId,
+    String? sessionToken,
+    String? memberId,
     String? status,
     String? winnerPlaceId,
     bool includeWinnerPlaceId = false,
@@ -323,19 +475,21 @@ class GoWhereApi {
     final json = await _send(
       'PATCH',
       '/api/workspaces/$encodedCode/outings/$encodedId',
+      sessionToken: sessionToken,
       body: {
-        'member_id': memberId,
+        'member_id': ?memberId,
         'status': ?status,
         if (includeWinnerPlaceId) 'winner_place_id': winnerPlaceId,
       },
     );
-    return Outing.fromJson(json['outing'] as Map<String, dynamic>);
+    return Outing.fromJson(_requireObject(json, 'outing'));
   }
 
   Future<Rsvp> upsertRsvp({
     required String shareCode,
     required String outingId,
-    required String memberId,
+    String? sessionToken,
+    String? memberId,
     required String status,
     int? maxBudgetTier,
     String? dietaryNote,
@@ -345,20 +499,22 @@ class GoWhereApi {
     final json = await _send(
       'PUT',
       '/api/workspaces/$encodedCode/outings/$encodedId/rsvp',
+      sessionToken: sessionToken,
       body: {
-        'member_id': memberId,
+        'member_id': ?memberId,
         'status': status,
         'max_budget_tier': maxBudgetTier,
         'dietary_note': _nullIfBlank(dietaryNote),
       },
     );
-    return Rsvp.fromJson(json['rsvp'] as Map<String, dynamic>);
+    return Rsvp.fromJson(_requireObject(json, 'rsvp'));
   }
 
   Future<Vote?> setVote({
     required String shareCode,
     required String outingId,
-    required String memberId,
+    String? sessionToken,
+    String? memberId,
     required String placeId,
     required String? voteType,
   }) async {
@@ -367,8 +523,9 @@ class GoWhereApi {
     final json = await _send(
       'POST',
       '/api/workspaces/$encodedCode/outings/$encodedId/votes',
+      sessionToken: sessionToken,
       body: {
-        'member_id': memberId,
+        'member_id': ?memberId,
         'place_id': placeId,
         'vote_type': voteType,
       },
@@ -388,11 +545,14 @@ class GoWhereApi {
     String method,
     String path, {
     Map<String, dynamic>? body,
+    String? sessionToken,
   }) async {
     final uri = Uri.parse('$baseUrl$path');
     final headers = <String, String>{
       'Accept': 'application/json',
       if (body != null) 'Content-Type': 'application/json',
+      if (sessionToken != null && sessionToken.isNotEmpty)
+        'Authorization': 'Bearer $sessionToken',
     };
 
     try {
@@ -416,22 +576,24 @@ class GoWhereApi {
           final request = http.Request('DELETE', uri)
             ..headers.addAll(headers)
             ..body = jsonEncode(body ?? const {});
-          final streamed = await _client.send(request).timeout(timeout);
-          response = await http.Response.fromStream(streamed);
+          response = await (() async {
+            final streamed = await _client.send(request);
+            return http.Response.fromStream(streamed);
+          })().timeout(timeout);
         default:
           throw ApiException('Unsupported HTTP method: $method');
       }
 
-      Map<String, dynamic> decoded = const {};
-      if (response.body.isNotEmpty) {
-        final raw = jsonDecode(response.body);
-        if (raw is Map<String, dynamic>) {
-          decoded = raw;
-        }
+      final decoded = _decodeObject(response.body);
+      if (response.statusCode == 401) {
+        throw UnauthorizedException(
+          decoded['error'] as String? ??
+              'Session expired. Please sign in again.',
+        );
       }
-
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        final errorMsg = decoded['error'] as String? ??
+        final errorMsg =
+            decoded['error'] as String? ??
             _defaultErrorForStatus(response.statusCode);
         throw ApiException(errorMsg, statusCode: response.statusCode);
       }
@@ -440,11 +602,14 @@ class GoWhereApi {
     } on ApiException {
       rethrow;
     } on TimeoutException {
-      throw const ApiException('Request timed out. Please try again.');
+      throw const ApiException(
+        'Request timed out. Please try again.',
+        isTimeout: true,
+      );
     } on SocketException {
       throw const ApiException('No internet connection. Check your network.');
     } on FormatException {
-      throw const ApiException('Received an unexpected response from server.');
+      throw const MalformedResponseException();
     } catch (_) {
       throw const ApiException('Could not reach GoWhere. Please try again.');
     }

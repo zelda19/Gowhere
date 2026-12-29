@@ -4,6 +4,7 @@ import '../config/constants.dart';
 import '../models/workspace_models.dart';
 import '../theme/gowhere_theme.dart';
 import '../utils/diary_stats.dart';
+import '../utils/external_url_policy.dart';
 import 'editorial_ui.dart';
 import 'share_card_sheet.dart';
 
@@ -529,7 +530,8 @@ class _MiniPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (url == null || url!.isEmpty) {
+    final safeUri = ExternalUrlPolicy.validateImageUrl(url);
+    if (safeUri == null) {
       return ColoredBox(
         color: GoWhereColors.sand,
         child: Center(
@@ -544,7 +546,7 @@ class _MiniPhoto extends StatelessWidget {
       );
     }
     return Image.network(
-      url!,
+      safeUri.toString(),
       fit: BoxFit.cover,
       cacheWidth: 240,
       gaplessPlayback: true,

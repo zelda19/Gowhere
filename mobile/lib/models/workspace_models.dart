@@ -1,3 +1,5 @@
+import '../utils/external_url_policy.dart';
+
 enum BoardMode {
   eat,
   trip;
@@ -9,33 +11,8 @@ enum BoardMode {
   String get label => this == BoardMode.eat ? 'Eat' : 'Trip';
 }
 
-final RegExp _shareCodeRegex = RegExp(r'^[A-Za-z0-9_-]{8,32}$');
-final RegExp _shareUrlPathRegex = RegExp(r'/w/([A-Za-z0-9_-]+)');
-
-String? extractShareCode(String input) {
-  final trimmed = input.trim();
-  if (trimmed.isEmpty) return null;
-
-  if (_shareCodeRegex.hasMatch(trimmed)) {
-    return trimmed;
-  }
-
-  final uri = Uri.tryParse(trimmed);
-  if (uri != null && uri.path.contains('/w/')) {
-    final match = _shareUrlPathRegex.firstMatch(uri.path);
-    final candidate = match?.group(1);
-    if (candidate != null && _shareCodeRegex.hasMatch(candidate)) {
-      return candidate;
-    }
-  }
-
-  final fallback = _shareUrlPathRegex.firstMatch(trimmed)?.group(1);
-  if (fallback != null && _shareCodeRegex.hasMatch(fallback)) {
-    return fallback;
-  }
-
-  return null;
-}
+String? extractShareCode(String input) =>
+    ExternalUrlPolicy.extractBoardShareCode(input);
 
 class Workspace {
   const Workspace({
@@ -74,6 +51,7 @@ class Member {
     required this.displayName,
     this.avatarColor,
     required this.createdAt,
+    this.hasCredential,
   });
 
   final String id;
@@ -81,6 +59,7 @@ class Member {
   final String displayName;
   final String? avatarColor;
   final String createdAt;
+  final bool? hasCredential;
 
   factory Member.fromJson(Map<String, dynamic> json) {
     return Member(
@@ -89,6 +68,7 @@ class Member {
       displayName: json['display_name'] as String,
       avatarColor: json['avatar_color'] as String?,
       createdAt: (json['created_at'] as String?) ?? '',
+      hasCredential: json['has_credential'] as bool?,
     );
   }
 
@@ -98,6 +78,7 @@ class Member {
         'display_name': displayName,
         'avatar_color': avatarColor,
         'created_at': createdAt,
+        'has_credential': ?hasCredential,
       };
 }
 
@@ -269,6 +250,7 @@ class Outing {
     required this.maxVotesPerMember,
     this.winnerPlaceId,
     this.plannedDate,
+    this.createdBy,
     required this.createdAt,
   });
 
@@ -283,6 +265,7 @@ class Outing {
   final int maxVotesPerMember;
   final String? winnerPlaceId;
   final String? plannedDate;
+  final String? createdBy;
   final String createdAt;
 
   factory Outing.fromJson(Map<String, dynamic> json) {
@@ -298,6 +281,7 @@ class Outing {
       maxVotesPerMember: (json['max_votes_per_member'] as num?)?.toInt() ?? 3,
       winnerPlaceId: json['winner_place_id'] as String?,
       plannedDate: json['planned_date'] as String?,
+      createdBy: json['created_by'] as String?,
       createdAt: (json['created_at'] as String?) ?? '',
     );
   }
@@ -314,6 +298,7 @@ class Outing {
         'max_votes_per_member': maxVotesPerMember,
         'winner_place_id': winnerPlaceId,
         'planned_date': plannedDate,
+        'created_by': ?createdBy,
         'created_at': createdAt,
       };
 }
@@ -441,20 +426,24 @@ class StoredMemberSession {
   const StoredMemberSession({
     required this.workspaceId,
     required this.memberId,
+    this.sessionToken,
   });
 
   final String workspaceId;
   final String memberId;
+  final String? sessionToken;
 
   Map<String, dynamic> toJson() => {
         'workspaceId': workspaceId,
         'memberId': memberId,
+        'sessionToken': ?sessionToken,
       };
 
   factory StoredMemberSession.fromJson(Map<String, dynamic> json) {
     return StoredMemberSession(
       workspaceId: json['workspaceId'] as String,
       memberId: json['memberId'] as String,
+      sessionToken: json['sessionToken'] as String?,
     );
   }
 }

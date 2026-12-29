@@ -1,7 +1,5 @@
-final RegExp _googleHostRegex = RegExp(
-  r'^(?:(?:www|maps)\.)?google\.(?:com|[a-z]{2}|(?:com|co)\.[a-z]{2})$',
-);
-final RegExp _mapsPathRegex = RegExp(r'^/maps(?:/|$)');
+import 'external_url_policy.dart';
+
 final RegExp _exactPinRegex = RegExp(
   r'!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)(?=[!/]|$)',
 );
@@ -11,13 +9,6 @@ final RegExp _pairRegex = RegExp(
 final RegExp _viewportRegex = RegExp(
   r'/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?=[,/]|$)',
 );
-
-Uri? _httpUri(String raw) {
-  final uri = Uri.tryParse(raw.trim());
-  if (uri == null || !uri.hasScheme) return null;
-  if (uri.scheme != 'http' && uri.scheme != 'https') return null;
-  return uri;
-}
 
 ({double lat, double lng})? _validCoords(RegExpMatch match) {
   final lat = double.tryParse(match.group(1) ?? '');
@@ -29,18 +20,14 @@ Uri? _httpUri(String raw) {
 }
 
 bool isShortMapsUrl(String rawUrl) {
-  final uri = _httpUri(rawUrl);
+  final uri = ExternalUrlPolicy.validateMapsUrl(rawUrl);
   if (uri == null) return false;
-  return uri.host == 'maps.app.goo.gl' ||
-      (uri.host == 'goo.gl' && _mapsPathRegex.hasMatch(uri.path));
+  return ExternalUrlPolicy.isShortMapsUri(uri);
 }
 
 ({double lat, double lng})? parseGoogleMapsCoords(String rawUrl) {
-  final uri = _httpUri(rawUrl);
-  if (uri == null || !_googleHostRegex.hasMatch(uri.host)) return null;
-  if (!uri.host.startsWith('maps.') && !_mapsPathRegex.hasMatch(uri.path)) {
-    return null;
-  }
+  final uri = ExternalUrlPolicy.validateMapsUrl(rawUrl);
+  if (uri == null) return null;
 
   String path;
   try {
